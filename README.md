@@ -53,6 +53,29 @@ go build -o go-mod-graph-proxy main.go
 
 The built frontend files will be in `app/dist/`. The proxy server can serve these files directly.
 
+## 📄 Static module pages
+
+Popular Go modules get a static, indexable page with their dependency graph, known vulnerabilities and release history (`/m/<module>/`), plus a ranking (`/top/`) and side-by-side comparisons (`/compare/...`). No JavaScript needed.
+
+- **Crawled weekly**: a GitHub Actions workflow (Monday 03:00 UTC) runs the crawler, commits the new data to `data/`, then builds and deploys everything to Cloudflare.
+- **Append-only data**: published versions never change, so only new releases and fresh vulnerability data are fetched.
+- **Add a module**: add its path to `data/seeds.txt`.
+
+Run it locally:
+
+```bash
+# Crawl the seeds into data/ (network access to proxy.golang.org and osv.dev)
+cd crawler
+go run . -data ../data
+
+# Build the static site into site/dist/
+cd ../site
+npm ci
+DATA_DIR=../data npm run build
+```
+
+See [docs/specs/static-seo-pages.md](./docs/specs/static-seo-pages.md) for the full design.
+
 ## 🤝 Contributing
 
 - Ping me on Twitter [@samuelberthe](https://twitter.com/samuelberthe) (DMs, mentions, whatever :))
