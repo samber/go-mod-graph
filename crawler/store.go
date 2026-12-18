@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 
 	"golang.org/x/mod/module"
@@ -171,4 +172,28 @@ func (s *Store) GraphVersions(mod string) ([]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// CleanTemps removes stale in-flight files (tmpPrefix) left by an interrupted
+// run and returns how many it removed. The crawler is the only writer, so any
+// temp file present at startup is stale.
+func (s *Store) CleanTemps() (int, error) {
+	n := 0
+	err := filepath.WalkDir(s.root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !strings.HasPrefix(d.Name(), tmpPrefix) {
+			return nil
+		}
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+		n++
+		return nil
+	})
+	if errors.Is(err, fs.ErrNotExist) && n == 0 {
+		return 0, nil
+	}
+	return n, err
 }

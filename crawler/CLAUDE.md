@@ -33,7 +33,8 @@ Run all before commit:
 - A transient fetch error (5xx, timeout, 429 after retries) writes no `graph.json`; next run retries. A permanent one (404, 410, malformed go.mod) goes into `errors`.
 - `@osv.json` lists only versions with vulns in `versions`. A module with none gets empty maps.
 - OSV Go versions have no `v` prefix: the client strips it, `fixed` is re-prefixed.
-- A crash may leave a stray `.tmp-*` file in `data/`. Never commit it.
+- OSV lists one advisory as `GO-*` and `GHSA-*` (mutual aliases). Per module, ids sharing an id or alias form one group; the smallest `GO-*` id is kept, else the smallest id. Withdrawn records are dropped.
+- A crash may leave a stray `.tmp-*` file in `data/`. The crawler deletes them at startup (logged). Never commit them.
 
 ## MVS v1 limitations
 
@@ -46,4 +47,4 @@ Run all before commit:
 ## Layout
 
 - `main.go` flags. `crawl.go` orchestration, seeds, OSV refresh. `mvs.go` resolver. `fetcher.go` disk-backed memoized go.mod source.
-- `proxy.go` GOPROXY client. `osv.go` OSV client. `httpx.go` retry/backoff. `store.go` immutable and atomic writes.
+- `proxy.go` GOPROXY client. `osv.go` OSV client. `httpx.go` retry/backoff. `store.go` immutable and atomic writes. `dedupe.go` OSV alias dedupe.

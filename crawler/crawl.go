@@ -39,6 +39,7 @@ type Stats struct {
 	OSVModules       int
 	OSVWritten       int64
 	OSVFailed        int
+	TempsCleaned     int
 }
 
 // Crawler wires the pieces of one crawl.
@@ -95,6 +96,15 @@ func (c *Crawler) Run(ctx context.Context) (*Stats, error) {
 	}
 	st.Seeds = len(seeds)
 	slog.Info("seeds loaded", "count", len(seeds))
+
+	cleaned, err := c.store.CleanTemps()
+	if err != nil {
+		return st, fmt.Errorf("clean stale temp files: %w", err)
+	}
+	st.TempsCleaned = cleaned
+	if cleaned > 0 {
+		slog.Warn("removed stale temp files left by an interrupted run", "count", cleaned)
+	}
 
 	tasks := c.listRoots(ctx, seeds, st)
 	st.RootVersions = len(tasks)
@@ -271,13 +281,24 @@ func (c *Crawler) refreshOSV(ctx context.Context, seeds []string, st *Stats) err
 	for _, m := range mods {
 		docs[m] = newOSVDoc(fetched)
 	}
+	// Aliased pairs (GO-* and GHSA-* for one advisory) collapse per module, so the
+	// canonical id must be chosen over all versions of the module at once.
+	moduleIDs := map[string][]string{}
 	for i, p := range pairs {
-		if len(ids[i]) == 0 {
+		moduleIDs[p.path] = append(moduleIDs[p.path], ids[i]...)
+	}
+	canon := make(map[string]map[string]string, len(moduleIDs))
+	for m, list := range moduleIDs {
+		canon[m] = canonicalIDs(list, vulns)
+	}
+	for i, p := range pairs {
+		kept := dedupeSorted(ids[i], canon[p.path])
+		if len(kept) == 0 {
 			continue
 		}
 		doc := docs[p.path]
-		doc.Versions[p.version] = ids[i]
-		for _, id := range ids[i] {
+		doc.Versions[p.version] = kept
+		for _, id := range kept {
 			v, ok := vulns[id]
 			if !ok {
 				broken[p.path] = true

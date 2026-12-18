@@ -122,10 +122,11 @@ func (o *OSV) queryChunk(ctx context.Context, pairs []pair, out [][]string) erro
 
 // osvVuln is the subset of an OSV record this crawler stores.
 type osvVuln struct {
-	ID       string   `json:"id"`
-	Summary  string   `json:"summary"`
-	Aliases  []string `json:"aliases"`
-	Affected []struct {
+	ID        string   `json:"id"`
+	Summary   string   `json:"summary"`
+	Aliases   []string `json:"aliases"`
+	Withdrawn string   `json:"withdrawn"`
+	Affected  []struct {
 		Package osvPackage `json:"package"`
 		Ranges  []struct {
 			Events []struct {
