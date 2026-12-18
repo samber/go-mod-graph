@@ -1,6 +1,7 @@
 // Custom Node component for ReactFlow
 
 import { Handle, Position } from 'reactflow';
+import type { DependencyNode } from '../services/types';
 import { formatBytes, getSizeColor, getSizeTextColor } from '../services/goProxy';
 
 type DependencyNodeData = {
@@ -10,7 +11,7 @@ type DependencyNodeData = {
   size?: number;
   x: number;
   y: number;
-  children: any[];
+  children: DependencyNode[];
 };
 
 type CustomNodeProps = {

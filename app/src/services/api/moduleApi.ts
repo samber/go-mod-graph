@@ -4,6 +4,10 @@ import type { GoModule } from '../types';
 import { LOCAL_PROXY_URL } from '../config';
 import { ModuleNotFoundError, ReleaseNotFoundError } from '../errors';
 
+// Extract the message from an unknown thrown value
+const getErrorMessage = (e: unknown): string | undefined =>
+  e instanceof Error ? e.message : undefined;
+
 const fetchFromProxy = async (proxyUrl: string, path: string): Promise<string> => {
   // Use local proxy server to bypass CORS
   const url = `${LOCAL_PROXY_URL}/proxy?path=${encodeURIComponent(path)}&proxy=${encodeURIComponent(proxyUrl)}`;
@@ -30,11 +34,11 @@ export const getLatestRelease = async (proxyUrl: string, modulePath: string): Pr
       throw new ModuleNotFoundError(modulePath);
     }
     return latest.Version;
-  } catch (e: any) {
-    if (e.message?.includes('Not found')) {
+  } catch (e: unknown) {
+    if (getErrorMessage(e)?.includes('Not found')) {
       throw new ModuleNotFoundError(modulePath);
     }
-    throw new Error(`Failed to get latest release for "${modulePath}": ${e.message}`);
+    throw new Error(`Failed to get latest release for "${modulePath}": ${getErrorMessage(e)}`);
   }
 };
 
@@ -46,14 +50,14 @@ export const getModuleReleases = async (proxyUrl: string, modulePath: string): P
       .filter((line: string) => line.trim().length > 0);
 
     return versions.reverse();
-  } catch (e: any) {
+  } catch (e: unknown) {
     if (e instanceof ModuleNotFoundError) {
       throw e;
     }
-    if (e.message?.includes('Not found')) {
+    if (getErrorMessage(e)?.includes('Not found')) {
       throw new ModuleNotFoundError(modulePath);
     }
-    throw new Error(`Failed to get releases for "${modulePath}": ${e.message}`);
+    throw new Error(`Failed to get releases for "${modulePath}": ${getErrorMessage(e)}`);
   }
 };
 
@@ -110,8 +114,8 @@ export const getGoMod = async (proxyUrl: string, modulePath: string, release: st
       }
     }
     return deps;
-  } catch (e: any) {
-    if (e.message?.includes('Not found')) {
+  } catch (e: unknown) {
+    if (getErrorMessage(e)?.includes('Not found')) {
       // If the module exists (we got versions), it's a version not found error
       // Otherwise, it's a module not found error
       if (moduleExists) {

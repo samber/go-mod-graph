@@ -27,7 +27,7 @@ export const getModuleSize = async (
     }
 
     return null;
-  } catch (e) {
+  } catch {
     // Silently fail if size fetching fails
     return null;
   }

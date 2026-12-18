@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { useReactFlow } from 'reactflow';
 import type { Node } from 'reactflow';
+import type { DependencyNode } from '../services/types';
 
 type DependencyNodeData = {
   id: string;
@@ -11,7 +12,7 @@ type DependencyNodeData = {
   size?: number;
   x: number;
   y: number;
-  children: any[];
+  children: DependencyNode[];
 };
 
 type FocusOnTopNodeProps = {

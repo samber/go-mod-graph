@@ -1,9 +1,9 @@
 // Custom hook for loading and managing module dependency graphs
 
 import { useState, useCallback, useRef } from 'react';
-import type { Node, Edge } from 'reactflow';
+import type { Node, Edge, OnNodesChange, OnEdgesChange } from 'reactflow';
 import { useNodesState, useEdgesState } from 'reactflow';
-import { ConnectionLineType, Position } from 'reactflow';
+import { ConnectionLineType, MarkerType, Position } from 'reactflow';
 import {
   getDependencyGraph,
   getModuleReleases,
@@ -46,8 +46,8 @@ type UseModuleGraphOptions = {
 type UseModuleGraphResult = {
   nodes: Node<FlowNodeData>[];
   edges: Edge[];
-  onNodesChange: any;
-  onEdgesChange: any;
+  onNodesChange: OnNodesChange;
+  onEdgesChange: OnEdgesChange;
   releases: string[];
   loading: boolean;
   error: string | null;
@@ -193,7 +193,7 @@ export function useModuleGraph({ proxyUrl, includeWeights }: UseModuleGraphOptio
           opacity: 0.8,
         },
         markerEnd: {
-          type: 'arrowclosed' as any,
+          type: MarkerType.ArrowClosed,
           width: 20,
           height: 20,
           color: '#57534e',
