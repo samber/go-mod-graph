@@ -1,0 +1,4 @@
+# Fixture roots (ranked)
+github.com/samber/lo
+github.com/Azure/example-sdk
+example.com/widgets/v2

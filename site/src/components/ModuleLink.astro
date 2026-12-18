@@ -1,0 +1,13 @@
+---
+import { getDataset } from '../lib/load';
+import { modulePagePath, pkgGoDevUrl } from '../lib/urls';
+
+type Props = { path: string; version?: string };
+
+const { path, version } = Astro.props;
+// Internal page when the module is a crawled root, otherwise its pkg.go.dev page.
+const isRoot = getDataset().byPath.has(path);
+const href = isRoot ? modulePagePath(path) : pkgGoDevUrl(path, version);
+---
+
+<a href={href} rel={isRoot ? undefined : 'noopener'}>{path}</a>

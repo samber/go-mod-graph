@@ -1,0 +1,13 @@
+---
+import Base from '../layouts/Base.astro';
+import { SITE_NAME } from '../lib/constants';
+import { topPath } from '../lib/urls';
+---
+
+<Base title={`Page not found | ${SITE_NAME}`} description="This page does not exist. Browse the top Go modules or open the interactive graph." noindex>
+  <h1>Page not found</h1>
+  <p class="lede">
+    No page exists at this address. Try the <a href={topPath()}>top Go modules</a> or explore any module in the
+    <a href="/">interactive graph</a>.
+  </p>
+</Base>

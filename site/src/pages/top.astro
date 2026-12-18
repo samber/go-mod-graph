@@ -1,0 +1,75 @@
+---
+import ModuleLink from '../components/ModuleLink.astro';
+import Base from '../layouts/Base.astro';
+import { formatDate } from '../lib/analysis';
+import { SITE_NAME } from '../lib/constants';
+import { getDataset } from '../lib/load';
+import { comparePages } from '../lib/pages';
+import { comparePagePath, topPath } from '../lib/urls';
+
+const dataset = getDataset();
+const comparisons = comparePages(dataset);
+---
+
+<Base
+  title={`Top Go modules ranked by dependencies | ${SITE_NAME}`}
+  description={`Dependency counts, depth and known vulnerabilities for ${dataset.modules.length} popular Go modules, with side-by-side comparisons.`}
+  canonicalPath={topPath()}
+>
+  <h1>Top Go modules</h1>
+  <p class="lede">
+    Popular Go modules in popularity order, with the size of their dependency graph at the latest stable release.
+    Open a module for its full graph, version history and vulnerabilities.
+  </p>
+
+  <div class="table-wrap">
+    <table>
+      <caption class="muted" style="text-align:left;padding:0.5rem 0.75rem">Go modules and the size of their dependency graph</caption>
+      <thead>
+        <tr>
+          <th scope="col" class="num">#</th>
+          <th scope="col">Module</th>
+          <th scope="col">Latest</th>
+          <th scope="col" class="num">Direct</th>
+          <th scope="col" class="num">Total</th>
+          <th scope="col" class="num">Depth</th>
+          <th scope="col" class="num">Vulnerabilities</th>
+          <th scope="col">Released</th>
+        </tr>
+      </thead>
+      <tbody>
+        {
+          dataset.modules.map((m, i) => (
+            <tr>
+              <td class="num">{i + 1}</td>
+              <td class="path"><ModuleLink path={m.path} /></td>
+              <td class="mono">{m.latest.version}</td>
+              <td class="num">{m.latest.stats.direct}</td>
+              <td class="num">{m.latest.stats.total}</td>
+              <td class="num">{m.latest.stats.maxDepth}</td>
+              <td class={`num${m.vulns.hits.length > 0 ? ' bad' : ''}`}>{m.vulns.moduleCount + m.vulns.dependencyCount}</td>
+              <td>{formatDate(m.latest.time)}</td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+
+  {
+    comparisons.length > 0 ? (
+      <>
+        <h2 id="compare">Comparisons</h2>
+        <ul>
+          {comparisons.map((c) => (
+            <li>
+              <a href={comparePagePath(c.slug)}>
+                {c.a.path} vs {c.b.path}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </>
+    ) : null
+  }
+</Base>

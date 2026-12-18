@@ -1,0 +1,1 @@
+{"fetched":"2026-12-21T00:00:00Z","vulns":{"GO-2022-1059":{"summary":"Denial of service via crafted Accept-Language header in golang.org/x/text/language","aliases":["CVE-2022-32149","GHSA-69ch-w2m2-3vjp"],"fixed":"v0.3.8"}},"versions":{"v0.3.0":["GO-2022-1059"],"v0.3.8":[]}}

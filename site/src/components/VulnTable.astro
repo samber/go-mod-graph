@@ -1,0 +1,39 @@
+---
+import type { VulnHit } from '../lib/types';
+import { vulnUrl } from '../lib/urls';
+import ModuleLink from './ModuleLink.astro';
+
+type Props = { hits: VulnHit[] };
+
+const { hits } = Astro.props;
+---
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">ID</th>
+        <th scope="col">Summary</th>
+        <th scope="col">Affected module</th>
+        <th scope="col">Where</th>
+        <th scope="col">Fixed in</th>
+      </tr>
+    </thead>
+    <tbody>
+      {
+        hits.map((hit) => (
+          <tr>
+            <td class="mono">
+              <a href={vulnUrl(hit.vuln.id)} rel="noopener">{hit.vuln.id}</a>
+              {hit.vuln.aliases.length > 0 ? <small class="muted"><br />{hit.vuln.aliases.join(', ')}</small> : null}
+            </td>
+            <td>{hit.vuln.summary}</td>
+            <td class="path"><ModuleLink path={hit.modulePath} version={hit.moduleVersion} />@{hit.moduleVersion}</td>
+            <td>{hit.scope === 'module' ? 'This module' : 'Dependency'}</td>
+            <td class="mono">{hit.vuln.fixed === '' ? 'No fix released' : hit.vuln.fixed}</td>
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+</div>

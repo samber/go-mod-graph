@@ -1,0 +1,214 @@
+---
+import type { GetStaticPaths } from 'astro';
+import ModuleLink from '../../components/ModuleLink.astro';
+import DepTable from '../../components/DepTable.astro';
+import VulnTable from '../../components/VulnTable.astro';
+import Base from '../../layouts/Base.astro';
+import { directDeps, formatDate, indirectDeps, usedBy } from '../../lib/analysis';
+import { renderVersionChart } from '../../lib/chart-svg';
+import { GRAPH_MAX_DEPTH, USED_BY_MAX } from '../../lib/constants';
+import { layoutGraph, renderGraphSvg } from '../../lib/graph-svg';
+import { getDataset } from '../../lib/load';
+import { comparePages } from '../../lib/pages';
+import { moduleDescription, moduleJsonLd, moduleTitle, plural } from '../../lib/seo';
+import type { RootModule } from '../../lib/types';
+import {
+  appGraphUrl,
+  badgePath,
+  comparePagePath,
+  htmlBadge,
+  markdownBadge,
+  modulePagePath,
+  topPath,
+} from '../../lib/urls';
+
+export const getStaticPaths = (() => {
+  return getDataset().modules.map((module) => ({ params: { module: module.path }, props: { module } }));
+}) satisfies GetStaticPaths;
+
+type Props = { module: RootModule };
+const { module: m } = Astro.props;
+const dataset = getDataset();
+
+const { stats } = m.latest;
+const direct = directDeps(m.latestGraph);
+const indirect = indirectDeps(m.latestGraph);
+const layout = layoutGraph(m.latestGraph);
+const graphSvg = renderGraphSvg(
+  layout,
+  `Dependency graph of ${m.path} ${m.latest.version}`,
+  `Left-to-right graph of ${m.path} and its dependencies up to depth ${GRAPH_MAX_DEPTH}.`,
+);
+const chartSvg = renderVersionChart(m.releases, `Total dependencies of ${m.path} per release`);
+const users = usedBy(dataset, m.path);
+const comparisons = comparePages(dataset).filter((c) => c.a.path === m.path || c.b.path === m.path);
+const releasesNewestFirst = [...m.releases].reverse();
+const totalVulns = m.vulns.moduleCount + m.vulns.dependencyCount;
+const graphErrors = m.latestGraph.errors;
+---
+
+<Base
+  title={moduleTitle(m)}
+  description={moduleDescription(m)}
+  canonicalPath={modulePagePath(m.path)}
+  jsonLd={moduleJsonLd(m)}
+>
+  <p class="breadcrumb"><a href={topPath()}>Top modules</a> / <span class="mono">{m.path}</span></p>
+  <h1>{m.path} dependencies</h1>
+  <p class="lede">
+    <strong class="mono">{m.path}</strong>
+    {m.latest.version} requires {plural(stats.direct, 'module')} directly and {plural(stats.total, 'module')} in total,
+    counting transitive dependencies. The deepest dependency chain is {plural(stats.maxDepth, 'level')} below the module.
+  </p>
+
+  <dl class="stats">
+    <div class="stat"><dt>Direct dependencies</dt><dd>{stats.direct}</dd></div>
+    <div class="stat"><dt>Total dependencies</dt><dd>{stats.total}<small>transitive, root excluded</small></dd></div>
+    <div class="stat"><dt>Maximum depth</dt><dd>{stats.maxDepth}</dd></div>
+    <div class="stat"><dt>Go directive</dt><dd>{m.latestGraph.go === '' ? 'none' : m.latestGraph.go}</dd></div>
+    <div class="stat"><dt>Released</dt><dd>{formatDate(m.latest.time)}<small>{m.latest.version}</small></dd></div>
+    <div class={`stat${totalVulns > 0 ? ' is-alert' : ''}`}>
+      <dt>Known vulnerabilities</dt>
+      <dd>{totalVulns}<small>{m.vulns.moduleCount} in the module, {m.vulns.dependencyCount} in dependencies</small></dd>
+    </div>
+  </dl>
+
+  <p>
+    <a class="button" href={appGraphUrl(m.path, m.latest.version)}>Open interactive graph</a>
+  </p>
+
+  <h2 id="graph">Dependency graph</h2>
+  <p class="muted">
+    {
+      layout.shown < layout.total
+        ? `Showing ${layout.shown} of ${layout.total} modules: up to ${GRAPH_MAX_DEPTH} levels from the root, closest first. The lists below hold every module.`
+        : `All ${layout.total} modules are shown.`
+    }
+  </p>
+  <div class="graph-scroll" role="region" aria-label={`Dependency graph of ${m.path}`} tabindex="0" set:html={graphSvg} />
+
+  <h2 id="direct">Direct dependencies ({direct.length})</h2>
+  {
+    direct.length === 0 ? (
+      <p>This module has no dependencies.</p>
+    ) : (
+      <DepTable rows={direct} caption={`Modules required directly by ${m.path} ${m.latest.version}`} />
+    )
+  }
+
+  {
+    indirect.length > 0 ? (
+      <>
+        <h2 id="transitive">Transitive dependencies ({indirect.length})</h2>
+        <DepTable rows={indirect} showDepth caption={`Modules pulled in indirectly by ${m.path} ${m.latest.version}`} />
+      </>
+    ) : null
+  }
+
+  {
+    graphErrors.length > 0 ? (
+      <>
+        <h3>Modules that could not be fetched</h3>
+        <p class="muted">
+          The proxy returned an error for these go.mod files, so their own dependencies are missing from the counts above.
+        </p>
+        <ul>
+          {graphErrors.map((e) => (
+            <li class="mono">{e.path}@{e.version}: {e.reason}</li>
+          ))}
+        </ul>
+      </>
+    ) : null
+  }
+
+  <h2 id="vulnerabilities">Vulnerabilities</h2>
+  {
+    m.vulns.hits.length === 0 ? (
+      <p>No known vulnerabilities in {m.path} {m.latest.version} or its dependencies at the selected versions.</p>
+    ) : (
+      <VulnTable hits={m.vulns.hits} />
+    )
+  }
+  {
+    m.vulns.unchecked > 0 ? (
+      <p class="muted">{plural(m.vulns.unchecked, 'module')} in this graph could not be checked against the vulnerability database.</p>
+    ) : null
+  }
+
+  <h2 id="versions">Version history</h2>
+  <p class="muted">Stable releases only. Counts use the same method as above, applied to each version.</p>
+  {chartSvg !== undefined ? <div set:html={chartSvg} /> : null}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Version</th>
+          <th scope="col">Released</th>
+          <th scope="col" class="num">Direct</th>
+          <th scope="col" class="num">Total</th>
+          <th scope="col" class="num">Vulnerabilities</th>
+        </tr>
+      </thead>
+      <tbody>
+        {
+          releasesNewestFirst.map((r) => (
+            <tr>
+              <td class="mono">{r.version}</td>
+              <td>{formatDate(r.time)}</td>
+              <td class="num">{r.stats.direct}</td>
+              <td class="num">{r.stats.total}</td>
+              <td class={`num${r.vulnCount > 0 ? ' bad' : ''}`}>{r.vulnCount}</td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+
+  {
+    users.rows.length > 0 ? (
+      <>
+        <h2 id="used-by">Used by</h2>
+        <p class="muted">
+          Popular modules in this index that depend on {m.path}
+          {users.total > USED_BY_MAX ? ` (first ${USED_BY_MAX} of ${users.total})` : ''}.
+        </p>
+        <ul class="link-list">
+          {users.rows.map((u) => (
+            <li>
+              <ModuleLink path={u.module.path} />
+              <span class="muted"> via {u.version}</span>
+            </li>
+          ))}
+        </ul>
+      </>
+    ) : null
+  }
+
+  {
+    comparisons.length > 0 ? (
+      <>
+        <h2 id="compare">Compare</h2>
+        <ul>
+          {comparisons.map((c) => (
+            <li>
+              <a href={comparePagePath(c.slug)}>
+                {c.a.path} vs {c.b.path}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </>
+    ) : null
+  }
+
+  <h2 id="badge">Add a badge to your README</h2>
+  <p>
+    <img src={badgePath(m.path)} alt={`Dependency count badge for ${m.path}`} height="20" />
+  </p>
+  <p>Markdown</p>
+  <pre><code>{markdownBadge(m.path)}</code></pre>
+  <p>HTML</p>
+  <pre><code>{htmlBadge(m.path)}</code></pre>
+  <p class="muted">The badge shows the total dependency count of the latest release and links back to this page.</p>
+</Base>

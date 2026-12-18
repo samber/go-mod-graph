@@ -1,0 +1,79 @@
+---
+import '../styles/site.css';
+import { OG_IMAGE_URL, SITE_NAME } from '../lib/constants';
+import { AHREFS_KEY, AHREFS_SRC, GTAG_INIT_SCRIPT, GTAG_SRC } from '../lib/analytics';
+import { absolute, topPath } from '../lib/urls';
+
+type Props = {
+  title: string;
+  description: string;
+  /** Site-relative path with trailing slash, e.g. /m/github.com/samber/lo/. Omit for noindex pages. */
+  canonicalPath?: string;
+  noindex?: boolean;
+  /** Object serialized as JSON-LD in the head. */
+  jsonLd?: Record<string, unknown>;
+};
+
+const { title, description, canonicalPath, noindex = false, jsonLd } = Astro.props;
+const canonical = canonicalPath === undefined ? undefined : absolute(canonicalPath);
+// A raw "<" could close the script element; the < escape keeps the JSON valid and the HTML safe.
+const jsonLdText = jsonLd === undefined ? undefined : JSON.stringify(jsonLd).replace(/</g, '\\u003c');
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    {noindex ? <meta name="robots" content="noindex" /> : null}
+    {canonical !== undefined ? <link rel="canonical" href={canonical} /> : null}
+    <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={SITE_NAME} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    {canonical !== undefined ? <meta property="og:url" content={canonical} /> : null}
+    <meta property="og:image" content={OG_IMAGE_URL} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={OG_IMAGE_URL} />
+
+    {jsonLdText !== undefined ? <script type="application/ld+json" is:inline set:html={jsonLdText} /> : null}
+  </head>
+  <body>
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="brand" href="/"><img src="/logo.svg" alt="" width="32" height="32" />{SITE_NAME}</a>
+        <nav class="site-nav" aria-label="Main">
+          <a href={topPath()}>Top modules</a>
+          <a href="/">Interactive graph</a>
+        </nav>
+      </div>
+    </header>
+    <main id="content" class="wrap">
+      <slot />
+    </main>
+    <footer class="site-footer">
+      <div class="wrap">
+        <p>
+          Dependency graphs are computed from the go.mod files published on proxy.golang.org. Vulnerability data comes from
+          <a href="https://osv.dev">OSV</a>.
+        </p>
+        <p>
+          <a href={topPath()}>Top modules</a> · <a href="/">Interactive graph</a> ·
+          <a href="https://github.com/samber/go-mod-graph">Source on GitHub</a>
+        </p>
+      </div>
+    </footer>
+
+    <!-- Analytics: same tags as app/index.html. -->
+    <script is:inline async src={GTAG_SRC}></script>
+    <script is:inline set:html={GTAG_INIT_SCRIPT} />
+    <script is:inline src={AHREFS_SRC} data-key={AHREFS_KEY} async></script>
+  </body>
+</html>

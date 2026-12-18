@@ -1,0 +1,124 @@
+---
+import type { GetStaticPaths } from 'astro';
+import ModuleLink from '../../components/ModuleLink.astro';
+import VulnTable from '../../components/VulnTable.astro';
+import Base from '../../layouts/Base.astro';
+import { compareDependencies, formatDate } from '../../lib/analysis';
+import { getDataset } from '../../lib/load';
+import { type ComparePage, comparePages } from '../../lib/pages';
+import { compareDescription, compareTitle, plural } from '../../lib/seo';
+import { comparePagePath, modulePagePath, topPath } from '../../lib/urls';
+
+export const getStaticPaths = (() => {
+  return comparePages(getDataset()).map((page) => ({ params: { slug: page.slug }, props: { page } }));
+}) satisfies GetStaticPaths;
+
+type Props = { page: ComparePage };
+const { page } = Astro.props;
+const { a, b } = page;
+const diff = compareDependencies(a.latestGraph, b.latestGraph);
+const sides = [a, b];
+const rows: { label: string; value: (m: typeof a) => string }[] = [
+  { label: 'Latest version', value: (m) => m.latest.version },
+  { label: 'Released', value: (m) => formatDate(m.latest.time) },
+  { label: 'Direct dependencies', value: (m) => String(m.latest.stats.direct) },
+  { label: 'Total dependencies', value: (m) => String(m.latest.stats.total) },
+  { label: 'Maximum depth', value: (m) => String(m.latest.stats.maxDepth) },
+  { label: 'Go directive', value: (m) => (m.latestGraph.go === '' ? 'none' : m.latestGraph.go) },
+  { label: 'Known vulnerabilities', value: (m) => String(m.vulns.moduleCount + m.vulns.dependencyCount) },
+];
+---
+
+<Base
+  title={compareTitle(a, b)}
+  description={compareDescription(a, b, diff.shared.length)}
+  canonicalPath={comparePagePath(page.slug)}
+>
+  <p class="breadcrumb"><a href={topPath()}>Top modules</a> / Compare</p>
+  <h1>{a.path} vs {b.path}</h1>
+  <p class="lede">
+    {a.path} {a.latest.version} has {plural(a.latest.stats.total, 'dependency', 'dependencies')};
+    {b.path} {b.latest.version} has {plural(b.latest.stats.total, 'dependency', 'dependencies')}.
+    {plural(diff.shared.length, 'module')} appear in both graphs.
+  </p>
+
+  <div class="table-wrap">
+    <table>
+      <caption class="muted" style="text-align:left;padding:0.5rem 0.75rem">Latest stable release of each module</caption>
+      <thead>
+        <tr>
+          <th scope="col">Metric</th>
+          {sides.map((m) => <th scope="col" class="path"><a href={modulePagePath(m.path)}>{m.path}</a></th>)}
+        </tr>
+      </thead>
+      <tbody>
+        {
+          rows.map((row) => (
+            <tr>
+              <th scope="row">{row.label}</th>
+              {sides.map((m) => <td class="mono">{row.value(m)}</td>)}
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="shared">Shared dependencies ({diff.shared.length})</h2>
+  {
+    diff.shared.length === 0 ? (
+      <p>The two modules have no dependency in common.</p>
+    ) : (
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Module</th>
+              <th scope="col">Version in {a.path}</th>
+              <th scope="col">Version in {b.path}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {diff.shared.map((s) => (
+              <tr>
+                <td class="path"><ModuleLink path={s.path} version={s.versionA} /></td>
+                <td class="mono">{s.versionA}</td>
+                <td class="mono">{s.versionB}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )
+  }
+
+  {
+    [
+      { module: a, only: diff.onlyA, id: 'only-a' },
+      { module: b, only: diff.onlyB, id: 'only-b' },
+    ].map(({ module: m, only, id }) => (
+      <>
+        <h2 id={id}>Only in {m.path} ({only.length})</h2>
+        {only.length === 0 ? (
+          <p>Every dependency of {m.path} also appears in the other module.</p>
+        ) : (
+          <ul class="link-list">
+            {only.map((d) => (
+              <li class="mono"><ModuleLink path={d.path} version={d.version} /> <span class="muted">{d.version}</span></li>
+            ))}
+          </ul>
+        )}
+      </>
+    ))
+  }
+
+  <h2 id="vulnerabilities">Vulnerabilities</h2>
+  {
+    sides.map((m) => (
+      <>
+        <h3>{m.path}</h3>
+        {m.vulns.hits.length === 0 ? <p>No known vulnerabilities.</p> : <VulnTable hits={m.vulns.hits} />}
+      </>
+    ))
+  }
+</Base>

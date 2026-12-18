@@ -1,0 +1,2 @@
+github.com/samber/lo example.com/widgets/v2
+github.com/Azure/example-sdk example.com/widgets/v2

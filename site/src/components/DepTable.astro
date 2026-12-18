@@ -1,0 +1,32 @@
+---
+import type { DepRow } from '../lib/analysis';
+import ModuleLink from './ModuleLink.astro';
+
+type Props = { rows: DepRow[]; caption: string; showDepth?: boolean };
+
+const { rows, caption, showDepth = false } = Astro.props;
+---
+
+<div class="table-wrap">
+  <table>
+    <caption class="muted" style="text-align:left;padding:0.5rem 0.75rem">{caption}</caption>
+    <thead>
+      <tr>
+        <th scope="col">Module</th>
+        <th scope="col">Selected version</th>
+        {showDepth ? <th scope="col" class="num">Depth</th> : null}
+      </tr>
+    </thead>
+    <tbody>
+      {
+        rows.map((row) => (
+          <tr>
+            <td class="path"><ModuleLink path={row.path} version={row.version} /></td>
+            <td class="mono">{row.version}</td>
+            {showDepth ? <td class="num">{row.depth}</td> : null}
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+</div>
