@@ -43,11 +43,33 @@ jobs:
             app/package-lock.json
             site/package-lock.json
 
+      - name: Require production proxy URL
+        # Without it the SPA would ship with the localhost default and break in production.
+        run: |
+          if [ -z "$VITE_GO_MOD_PROXY_URL" ]; then
+            echo "::error::Repository variable VITE_GO_MOD_PROXY_URL is empty. Set it in Settings > Secrets and variables > Actions > Variables."
+            exit 1
+          fi
+        env:
+          VITE_GO_MOD_PROXY_URL: ${{ vars.VITE_GO_MOD_PROXY_URL }}
+
       - name: Build app
         run: cd app && npm ci && npm run build
+        env:
+          VITE_GO_MOD_PROXY_URL: ${{ vars.VITE_GO_MOD_PROXY_URL }}
 
       - name: Build site
-        run: cd site && npm ci && DATA_DIR=../data npm run build
+        run: |
+          cd site
+          npm ci
+          npm run lint
+          npx tsc --noEmit
+          npm run check
+          npm test
+          DATA_DIR=../data npm run build
+          npm run check:dist
+        env:
+          ASTRO_TELEMETRY_DISABLED: "1"
 
       - name: Assemble public/
         # Site output goes last so it wins on conflicts (only sitemap.xml).

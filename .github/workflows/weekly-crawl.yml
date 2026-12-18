@@ -25,6 +25,8 @@ jobs:
     # Only this job needs to push to main.
     permissions:
       contents: write
+    outputs:
+      crawl_outcome: ${{ steps.crawl.outcome }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -35,6 +37,11 @@ jobs:
           go-version-file: crawler/go.mod
 
       - name: Crawl
+        id: crawl
+        # The crawler exits non-zero when OSV fails, but only after valid immutable
+        # graphs are written. Keep going so that data is committed and deployed;
+        # the crawl-status job fails the workflow afterwards to notify us.
+        continue-on-error: true
         run: cd crawler && go run . -data ../data
 
       - name: Commit and push data
@@ -59,3 +66,15 @@ jobs:
     with:
       ref: main
     secrets: inherit
+
+  crawl-status:
+    needs: [crawl, deploy]
+    # Run even when deploy failed, so a crawl failure is never masked.
+    if: ${{ always() && needs.crawl.outputs.crawl_outcome == 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail because the crawl step failed
+        run: |
+          echo "::error::Crawler exited non-zero (data was committed and deployed anyway). Check the crawl step logs."
+          exit 1

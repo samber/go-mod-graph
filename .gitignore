@@ -9,6 +9,11 @@
 
 node_modules/
 dist/
+site/dist/
+site/.astro/
+
+# Crawler atomic-write temp files (temp file + rename)
+data/**/.tmp-*
 
 # OS junk
 .DS_Store

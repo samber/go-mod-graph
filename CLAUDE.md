@@ -19,7 +19,7 @@ Run before commit. CI runs the same commands.
 
 - Proxy: `go build proxy/main.go`
 - Crawler: `cd crawler && go vet ./... && go test -race -count=1 ./...`
-- Site: `cd site && npm ci && npm run lint && npm test && npm run build`
+- Site (with `ASTRO_TELEMETRY_DISABLED=1`): `cd site && npm ci && npm run lint && npx tsc --noEmit && npm run check && npm test && DATA_DIR=../data npm run build && npm run check:dist`
 - App: `cd app && npm ci && npm run lint && npm run build`
 - Workflows: `actionlint .github/workflows/*.yml`
 - Wrangler config: `npx wrangler@4 deploy --dry-run` (needs a `public/` dir)
@@ -35,6 +35,9 @@ Run before commit. CI runs the same commands.
 
 - Cloudflare Workers static assets. Build runs in GitHub Actions, wrangler only uploads.
 - Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
+- Repo Variable: `VITE_GO_MOD_PROXY_URL` (production proxy URL baked into the SPA). Deploy fails early if empty.
+- Frontend is currently hosted on Vercel; Clever Cloud hosts only the proxy. Cutover = move `go-mod-graph.samber.dev` DNS from Vercel to Cloudflare.
+- Weekly crawl: crawler may exit non-zero after writing valid data (OSV failure). Data is still committed and deployed, then the workflow fails to notify.
 - Push to `main` deploys. Weekly crawl (Mon 03:00 UTC) commits `data/` then deploys in the same workflow, because `GITHUB_TOKEN` pushes do not trigger other workflows.
 - Deploys never overlap (`concurrency: deploy`).
 

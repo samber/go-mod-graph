@@ -38,6 +38,8 @@ jobs:
   site:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -49,10 +51,16 @@ jobs:
         run: cd site && npm ci
       - name: Lint
         run: cd site && npm run lint
+      - name: Typecheck
+        run: cd site && npx tsc --noEmit
+      - name: Check
+        run: cd site && npm run check
       - name: Test
         run: cd site && npm test
       - name: Build
-        run: cd site && npm run build
+        run: cd site && DATA_DIR=../data npm run build
+      - name: Check dist
+        run: cd site && npm run check:dist
 
   app:
     runs-on: ubuntu-latest
