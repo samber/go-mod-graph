@@ -1,9 +1,12 @@
 ---
 import type { GetStaticPaths } from 'astro';
 import ModuleLink from '../../components/ModuleLink.astro';
+import VulnNote from '../../components/VulnNote.astro';
 import VulnTable from '../../components/VulnTable.astro';
 import Base from '../../layouts/Base.astro';
 import { compareDependencies, formatDate } from '../../lib/analysis';
+import { VULN_LABEL } from '../../lib/constants';
+import { distinctVulnCount } from '../../lib/stats';
 import { getDataset } from '../../lib/load';
 import { type ComparePage, comparePages } from '../../lib/pages';
 import { compareDescription, compareTitle, plural } from '../../lib/seo';
@@ -25,7 +28,7 @@ const rows: { label: string; value: (m: typeof a) => string }[] = [
   { label: 'Total dependencies', value: (m) => String(m.latest.stats.total) },
   { label: 'Maximum depth', value: (m) => String(m.latest.stats.maxDepth) },
   { label: 'Go directive', value: (m) => (m.latestGraph.go === '' ? 'none' : m.latestGraph.go) },
-  { label: 'Known vulnerabilities', value: (m) => String(m.vulns.moduleCount + m.vulns.dependencyCount) },
+  { label: VULN_LABEL, value: (m) => String(distinctVulnCount(m.vulns)) },
 ];
 ---
 
@@ -112,12 +115,13 @@ const rows: { label: string; value: (m: typeof a) => string }[] = [
     ))
   }
 
-  <h2 id="vulnerabilities">Vulnerabilities</h2>
+  <h2 id="vulnerabilities">Known advisories</h2>
+  <VulnNote />
   {
     sides.map((m) => (
       <>
         <h3>{m.path}</h3>
-        {m.vulns.hits.length === 0 ? <p>No known vulnerabilities.</p> : <VulnTable hits={m.vulns.hits} />}
+        {m.vulns.hits.length === 0 ? <p>No known advisories.</p> : <VulnTable hits={m.vulns.hits} />}
       </>
     ))
   }

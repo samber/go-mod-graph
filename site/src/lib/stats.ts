@@ -1,5 +1,5 @@
 import { ROOT_NODE_INDEX } from './constants';
-import type { Graph, GraphStats, Osv, VulnHit, VulnSummary } from './types';
+import type { Graph, GraphStats, Osv, Vuln, VulnHit, VulnSummary } from './types';
 
 /** Adjacency list (out-edges) for a graph. */
 export function adjacency(graph: Graph): number[][] {
@@ -48,11 +48,39 @@ function idsFor(osv: Osv | undefined, version: string): string[] {
 }
 
 /**
- * Collect every known vulnerability for the modules of a graph.
- * `osvFor` returns undefined for a module whose @osv.json is absent ("not checked").
+ * Map each vulnerability to a canonical advisory key. Entries that share an ID or alias
+ * (e.g. GO-2022-1059 and GHSA-69ch-w2m2-3vjp / CVE-2022-32149) describe one advisory.
+ */
+export function advisoryKeys(vulns: readonly Vuln[]): Map<string, string> {
+  const parent = new Map<string, string>();
+  const find = (x: string): string => {
+    let root = parent.get(x) ?? x;
+    while ((parent.get(root) ?? root) !== root) root = parent.get(root) as string;
+    parent.set(x, root);
+    return root;
+  };
+  const union = (a: string, b: string) => {
+    const ra = find(a);
+    const rb = find(b);
+    // smaller string wins so the key is deterministic regardless of input order
+    if (ra !== rb) parent.set(ra < rb ? rb : ra, ra < rb ? ra : rb);
+  };
+  for (const v of vulns) for (const alias of v.aliases) union(v.id, alias);
+  return new Map(vulns.map((v) => [v.id, find(v.id)] as const));
+}
+
+/** Number of distinct advisories, merging entries that alias each other. */
+export function countAdvisories(vulns: readonly Vuln[]): number {
+  return new Set(advisoryKeys(vulns).values()).size;
+}
+
+/**
+ * Collect every known advisory for the modules of a graph (module versions selected by MVS,
+ * no reachability analysis). `osvFor` returns undefined for a module whose @osv.json is absent
+ * ("not checked"). Alias duplicates on the same module@version are shown once.
  */
 export function summarizeVulns(graph: Graph, osvFor: (modulePath: string) => Osv | undefined): VulnSummary {
-  const hits: VulnHit[] = [];
+  const raw: VulnHit[] = [];
   let unchecked = 0;
   graph.nodes.forEach((node, index) => {
     const osv = osvFor(node.path);
@@ -63,7 +91,7 @@ export function summarizeVulns(graph: Graph, osvFor: (modulePath: string) => Osv
     for (const id of idsFor(osv, node.version)) {
       const vuln = osv.vulns.get(id);
       if (vuln === undefined) continue; // unreachable: parseOsv rejects dangling IDs
-      hits.push({
+      raw.push({
         vuln,
         modulePath: node.path,
         moduleVersion: node.version,
@@ -72,7 +100,15 @@ export function summarizeVulns(graph: Graph, osvFor: (modulePath: string) => Osv
     }
   });
 
-  const distinct = (scope: VulnHit['scope']) => new Set(hits.filter((h) => h.scope === scope).map((h) => h.vuln.id)).size;
+  const keys = advisoryKeys(raw.map((h) => h.vuln));
+  const seen = new Set<string>();
+  const hits = raw.filter((h) => {
+    const k = `${h.modulePath}@${h.moduleVersion}|${keys.get(h.vuln.id)}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  const distinct = (scope: VulnHit['scope']) => countAdvisories(hits.filter((h) => h.scope === scope).map((h) => h.vuln));
   return {
     hits,
     moduleCount: distinct('module'),
@@ -81,7 +117,7 @@ export function summarizeVulns(graph: Graph, osvFor: (modulePath: string) => Osv
   };
 }
 
-/** Distinct vulnerability IDs over the whole graph. */
+/** Distinct advisories over the whole graph. */
 export function distinctVulnCount(summary: VulnSummary): number {
-  return new Set(summary.hits.map((h) => h.vuln.id)).size;
+  return countAdvisories(summary.hits.map((h) => h.vuln));
 }

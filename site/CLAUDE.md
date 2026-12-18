@@ -16,6 +16,7 @@ Astro static site (TypeScript strict). Reads `../data` at build, emits SEO pages
 - `npx tsc --noEmit`
 - `npm run check` (astro check, covers `.astro` files)
 - `npm test` (vitest, unit tests in `tests/`, fixtures in `test-fixtures/data`)
+- Optional real-data smoke test: `REAL_DATA_DIR=<path to data> npm test` (skipped otherwise, not in CI)
 - `npm run check:dist` after a build: fails on `<script type="module">`, Astro islands, `dist/index.html`, missing title/description/canonical, >5000 files
 
 ## Data contract
@@ -30,6 +31,7 @@ Astro static site (TypeScript strict). Reads `../data` at build, emits SEO pages
 - `/m/<module>/` module page (latest stable version): stats, static SVG graph (dagre, depth ≤ 2, ≤ 60 nodes), dep lists, vulns, version history + chart, used by, compare links, badge snippets, JSON-LD.
 - `/top/` ranked hub, linked from every page.
 - `/compare/<a>-vs-<b>/` from `compare.txt`; slugs from `src/lib/slug.ts` (unique, order-independent, tested).
+- Vuln counts mean "known advisories in selected dependency versions" (MVS versions, no reachability, GO-/GHSA-/CVE alias pairs merged). Keep them out of title, meta description and JSON-LD; link govulncheck.
 - `/badge/<module>.svg` shields-style "deps | N".
 - `/404.html` (noindex), `/sitemap.xml` (all pages + `/`).
 

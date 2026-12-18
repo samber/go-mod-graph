@@ -1,0 +1,9 @@
+---
+import { GOVULNCHECK_URL } from '../lib/constants';
+---
+
+<p class="muted" id="advisory-note">
+  Advisory counts cover the module versions selected by Go's minimal version selection and come from the OSV database.
+  They do not tell whether your code calls the affected functions: run
+  <a href={GOVULNCHECK_URL} rel="noopener">govulncheck</a> for reachability.
+</p>

@@ -78,3 +78,10 @@ export const USED_BY_MAX = 50;
 
 /** Hard limit documented in the spec: Cloudflare free tier allows 20,000, we keep headroom. */
 export const MAX_OUTPUT_FILES = 5000;
+
+/** Reachability analysis tool: our counts are version-based only, so we point readers to it. */
+export const GOVULNCHECK_URL = 'https://go.dev/doc/tutorial/govulncheck';
+
+/** Honest label for vulnerability counts (MVS-selected versions, no reachability analysis). */
+export const VULN_LABEL = 'Known advisories in selected dependency versions';
+export const VULN_LABEL_SHORT = 'Advisories';

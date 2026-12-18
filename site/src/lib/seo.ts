@@ -13,10 +13,9 @@ export function moduleTitle(m: RootModule): string {
 
 export function moduleDescription(m: RootModule): string {
   const { direct, total, maxDepth } = m.latest.stats;
-  const vulns = m.vulns.hits.length === 0 ? 'no known vulnerabilities' : `${plural(m.vulns.moduleCount + m.vulns.dependencyCount, 'known vulnerability', 'known vulnerabilities')}`;
   return (
     `${m.path} ${m.latest.version} depends on ${plural(direct, 'module')} directly and ${plural(total, 'module')} in total ` +
-    `(dependency depth ${maxDepth}), with ${vulns}. See the dependency graph, version history and badge.`
+    `(dependency depth ${maxDepth}). See the dependency graph, version history and badge.`
   );
 }
 

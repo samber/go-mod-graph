@@ -2,12 +2,14 @@
 import type { GetStaticPaths } from 'astro';
 import ModuleLink from '../../components/ModuleLink.astro';
 import DepTable from '../../components/DepTable.astro';
+import VulnNote from '../../components/VulnNote.astro';
 import VulnTable from '../../components/VulnTable.astro';
 import Base from '../../layouts/Base.astro';
 import { directDeps, formatDate, indirectDeps, usedBy } from '../../lib/analysis';
 import { renderVersionChart } from '../../lib/chart-svg';
-import { GRAPH_MAX_DEPTH, USED_BY_MAX } from '../../lib/constants';
+import { GRAPH_MAX_DEPTH, USED_BY_MAX, VULN_LABEL, VULN_LABEL_SHORT } from '../../lib/constants';
 import { layoutGraph, renderGraphSvg } from '../../lib/graph-svg';
+import { distinctVulnCount } from '../../lib/stats';
 import { getDataset } from '../../lib/load';
 import { comparePages } from '../../lib/pages';
 import { moduleDescription, moduleJsonLd, moduleTitle, plural } from '../../lib/seo';
@@ -43,7 +45,7 @@ const chartSvg = renderVersionChart(m.releases, `Total dependencies of ${m.path}
 const users = usedBy(dataset, m.path);
 const comparisons = comparePages(dataset).filter((c) => c.a.path === m.path || c.b.path === m.path);
 const releasesNewestFirst = [...m.releases].reverse();
-const totalVulns = m.vulns.moduleCount + m.vulns.dependencyCount;
+const totalVulns = distinctVulnCount(m.vulns);
 const graphErrors = m.latestGraph.errors;
 ---
 
@@ -68,8 +70,8 @@ const graphErrors = m.latestGraph.errors;
     <div class="stat"><dt>Go directive</dt><dd>{m.latestGraph.go === '' ? 'none' : m.latestGraph.go}</dd></div>
     <div class="stat"><dt>Released</dt><dd>{formatDate(m.latest.time)}<small>{m.latest.version}</small></dd></div>
     <div class={`stat${totalVulns > 0 ? ' is-alert' : ''}`}>
-      <dt>Known vulnerabilities</dt>
-      <dd>{totalVulns}<small>{m.vulns.moduleCount} in the module, {m.vulns.dependencyCount} in dependencies</small></dd>
+      <dt>{VULN_LABEL}</dt>
+      <dd>{totalVulns}<small>{m.vulns.moduleCount} in the module, {m.vulns.dependencyCount} in dependencies; <a href="#advisory-note">about these counts</a></small></dd>
     </div>
   </dl>
 
@@ -121,10 +123,11 @@ const graphErrors = m.latestGraph.errors;
     ) : null
   }
 
-  <h2 id="vulnerabilities">Vulnerabilities</h2>
+  <h2 id="vulnerabilities">Known advisories</h2>
+  <VulnNote />
   {
     m.vulns.hits.length === 0 ? (
-      <p>No known vulnerabilities in {m.path} {m.latest.version} or its dependencies at the selected versions.</p>
+      <p>No known advisories for {m.path} {m.latest.version} or its dependencies at the selected versions.</p>
     ) : (
       <VulnTable hits={m.vulns.hits} />
     )
@@ -146,7 +149,7 @@ const graphErrors = m.latestGraph.errors;
           <th scope="col">Released</th>
           <th scope="col" class="num">Direct</th>
           <th scope="col" class="num">Total</th>
-          <th scope="col" class="num">Vulnerabilities</th>
+          <th scope="col" class="num" title={VULN_LABEL}>{VULN_LABEL_SHORT}</th>
         </tr>
       </thead>
       <tbody>
