@@ -1,0 +1,61 @@
+name: Weekly crawl
+
+on:
+  schedule:
+    # Monday 03:00 UTC: quiet hours, and a weekly cadence matches how
+    # slowly module releases and advisories accumulate.
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never run two crawls at once: both would commit to main.
+concurrency:
+  group: weekly-crawl
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    # Test seeds take minutes; the cap leaves room for a top-N seed list
+    # (thousands of modules at concurrency 8) while staying far below the
+    # 6h GitHub-hosted job limit.
+    timeout-minutes: 180
+    # Only this job needs to push to main.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: crawler/go.mod
+
+      - name: Crawl
+        run: cd crawler && go run . -data ../data
+
+      - name: Commit and push data
+        run: |
+          git add data
+          if git diff --cached --quiet; then
+            echo "No data changes"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(data): weekly crawl $(date -u +%F)"
+          # main may have moved during the crawl.
+          git pull --rebase origin main
+          git push origin HEAD:main
+
+  deploy:
+    needs: crawl
+    permissions:
+      contents: read
+    uses: ./.github/workflows/deploy.yml
+    with:
+      ref: main
+    secrets: inherit

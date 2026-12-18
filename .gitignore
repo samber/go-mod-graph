@@ -1,0 +1,15 @@
+# Git worktrees created by coding agents
+.claude/worktrees/
+
+# Deploy assembly directory (app/dist + site/dist), built by CI
+/public/
+
+# Wrangler local state
+.wrangler/
+
+node_modules/
+dist/
+
+# OS junk
+.DS_Store
+Thumbs.db

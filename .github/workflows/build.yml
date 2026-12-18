@@ -2,27 +2,71 @@ name: Build
 
 on:
   push:
-    tags:
-    branches:
+    tags: ["**"]
+    branches: ["**"]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
-
-  build:
+  proxy:
     runs-on: ubuntu-latest
+    # Generous cap for a cold Go build; a hang should not burn runner minutes.
+    timeout-minutes: 10
     steps:
-    - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: proxy/go.mod
+      - name: Build proxy
+        run: go build proxy/main.go
 
-    - name: Set up Go
-      uses: actions/setup-go@v7
-    - name: Set up Node.js
-      uses: actions/setup-node@v7
+  crawler:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: crawler/go.mod
+      - name: Vet
+        run: cd crawler && go vet ./...
+      - name: Test
+        run: cd crawler && go test -race -count=1 ./...
 
-    - name: Build
-      run: go build proxy/main.go
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: Install dependencies
+        run: cd site && npm ci
+      - name: Lint
+        run: cd site && npm run lint
+      - name: Test
+        run: cd site && npm test
+      - name: Build
+        run: cd site && npm run build
 
-    - name: Install frontend dependencies
-      run: cd app && npm install
-
-    - name: Build frontend
-      run: cd app && npm run build
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install dependencies
+        run: cd app && npm ci
+      - name: Lint
+        run: cd app && npm run lint
+      - name: Build
+        run: cd app && npm run build

@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "go-mod-graph",
+  // Pinned so runtime behavior does not drift between deploys.
+  "compatibility_date": "2026-12-18",
+  // Assets-only Worker: no "main" script, Cloudflare serves ./public directly.
+  "assets": {
+    "directory": "./public",
+    // Serve /404.html (emitted by site/) with a 404 status for unknown paths.
+    "not_found_handling": "404-page"
+  }
+}
