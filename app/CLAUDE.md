@@ -6,7 +6,7 @@ This document provides context for Claude AI (or other AI assistants) working on
 
 **go-mod-graph** is a web-based Go module dependency visualizer. The project consists of:
 - **Frontend (`app/`)**: React + TypeScript + Vite application for visualizing dependencies
-- **Backend (`proxy/`)**: Go proxy server to bypass CORS restrictions when accessing Go module proxies
+- **Backend (`server/`)**: Go server serving the built SPA, a hardened GOPROXY relay (`/proxy`), `/health` and `/metrics`
 
 ## Project Structure
 
@@ -50,8 +50,9 @@ go-mod-graph/
 │   ├── .env.example       # Environment variables template
 │   ├── index.html
 │   └── package.json
-└── proxy/                  # Go proxy server
-    ├── main.go            # Proxy server implementation
+└── server/                 # Go server (see server/CLAUDE.md)
+    ├── main.go            # Thin entrypoint
+    ├── internal/          # proxy, spa, bots, metrics, httpx, config, app
     └── go.mod
 ```
 
@@ -154,15 +155,14 @@ go-mod-graph/
 
 ### Backend (Proxy Server)
 
-- **`proxy/main.go`** - HTTP proxy server that:
-  - Accepts requests with `proxy` and `path` query parameters
-  - Forwards requests to Go module proxies
-  - Handles CORS headers
-  - Can also serve static frontend files
+- **`server/`** - Go server (details in `server/CLAUDE.md`) that:
+  - Serves the built SPA embedded in the binary (`app/dist`)
+  - Relays GOPROXY requests: `/proxy?path=<GOPROXY path>&proxy=<upstream>`, GOPROXY paths only, trusted-origin CORS
+  - Exposes `/health` and basic-auth `/metrics`
 
 ## How It Works
 
-1. **Frontend** makes requests to the local Go proxy server (configurable via `VITE_GO_MOD_PROXY_URL` environment variable, defaults to `http://localhost:8080`)
+1. **Frontend** makes requests to the Go server's `/proxy` endpoint (configurable via `VITE_GO_MOD_PROXY_URL`; unset means same origin)
 2. **Proxy Server** forwards the request to the actual Go module proxy (e.g., `proxy.golang.org`)
 3. **Proxy Server** returns the response with proper CORS headers
 4. **Frontend** visualizes the dependency tree using ReactFlow with dagre auto-layout
@@ -303,19 +303,18 @@ npm run lint   # Run ESLint
 ### Proxy Server Development
 
 ```bash
-cd proxy
-go run main.go    # Start proxy server on http://localhost:8080
-go build -o ../dist/go-mod-graph-proxy main.go
+make build        # from the repo root: app build, embed into server/, go build => server/bin/server
+cd server && go run .   # Go server on http://localhost:8080 (SPA not embedded unless `make embed` ran)
 ```
 
 ### Running Both Servers
 
 ```bash
 # Terminal 1
-cd proxy && go run main.go
+cd server && go run .
 
-# Terminal 2
-cd app && npm run dev
+# Terminal 2 (point the SPA at the Go server)
+cd app && VITE_GO_MOD_PROXY_URL=http://localhost:8080 npm run dev
 ```
 
 ## Code Conventions
@@ -328,10 +327,9 @@ cd app && npm run dev
 - **Naming**: Use "release" instead of "version" for UI elements
 - **Constants**: localStorage keys stored in `STORAGE_KEYS` constant object
 
-### Backend (Proxy)
-- **Go**: Standard library only (no external dependencies)
-- **HTTP**: Uses `net/http` package
-- **Configuration**: Environment variables for `PORT` and `ALLOWED_ORIGINS`
+### Backend (Server)
+- **Go**: see `server/CLAUDE.md` (stdlib HTTP, Prometheus client)
+- **Configuration**: environment variables, listed in `server/CLAUDE.md`
 
 ## Common Tasks
 
@@ -339,7 +337,7 @@ cd app && npm run dev
 
 1. Update the appropriate component (usually `App.tsx`)
 2. Add any new service functions to `goProxy.ts`
-3. If backend changes are needed, update `proxy/main.go`
+3. If backend changes are needed, update `server/` (see `server/CLAUDE.md`)
 4. Update styles in `App.css` or use Tailwind classes
 5. Run `npm run lint` to check code quality
 
@@ -374,16 +372,15 @@ npm install package@latest
 ## Environment Variables
 
 ### Frontend (`app/`)
-- `VITE_GO_MOD_PROXY_URL` - Local proxy server URL (default: `http://localhost:8080`)
+- `VITE_GO_MOD_PROXY_URL` - Proxy base URL (default: empty = same origin, the Go server)
 
 Example `.env` file:
 ```bash
 VITE_GO_MOD_PROXY_URL=http://localhost:8080
 ```
 
-### Proxy Server (`proxy/`)
-- `PORT` - Port for the proxy server (default: `8080`)
-- `ALLOWED_ORIGINS` - CORS allowed origins (default: `*`)
+### Server (`server/`)
+See `server/CLAUDE.md` (`PORT`, `TRUSTED_ORIGINS`, `METRICS_USER`, `METRICS_PASSWORD`).
 
 ## Related Resources
 
@@ -391,4 +388,4 @@ VITE_GO_MOD_PROXY_URL=http://localhost:8080
 - [pkg.go.dev](https://pkg.go.dev) - Go package discovery site
 - [ReactFlow Documentation](https://reactflow.dev)
 - [dagre Layout Library](https://github.com/dagrejs/dagre)
-- [proxy/README.md](../proxy/README.md) - Proxy server documentation
+- [server/README.md](../server/README.md) - Server documentation

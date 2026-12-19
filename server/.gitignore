@@ -1,0 +1,4 @@
+# Built SPA copied from app/dist by `make embed`; only the placeholder is tracked.
+internal/spa/dist/*
+!internal/spa/dist/.gitkeep
+bin/

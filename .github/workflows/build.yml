@@ -15,14 +15,25 @@ jobs:
 
     - name: Set up Go
       uses: actions/setup-go@v7
+      with:
+        go-version-file: server/go.mod
     - name: Set up Node.js
       uses: actions/setup-node@v7
 
-    - name: Build
-      run: go build proxy/main.go
-
     - name: Install frontend dependencies
-      run: cd app && npm install
+      run: cd app && npm ci
 
-    - name: Build frontend
-      run: cd app && npm run build
+    - name: Lint frontend
+      run: cd app && npm run lint
+
+    - name: Build frontend, embed it and build server
+      run: make build
+
+    - name: Check Go formatting
+      run: cd server && test -z "$(gofmt -l .)"
+
+    - name: Vet server
+      run: cd server && go vet ./...
+
+    - name: Test server
+      run: cd server && go test -race -count=1 ./...

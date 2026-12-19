@@ -5,7 +5,7 @@ Goal: rank go-mod-graph.samber.dev for "<module> dependencies", "<module> <versi
 ## 0. Decisions
 
 - Metrics include aggregate human + AI-referral counters, in public code.
-- `/proxy`: upstream stays open (no allowlist), hardened by CORS trusted origins + request/response shape (§5).
+- `/proxy`: upstream stays open (no allowlist), hardened by a static CORS origin + request/response shape (§5).
 - Metrics: `/metrics` with basic auth, scraped by Clever Cloud.
 - Regions: Clever Cloud app in EU. B2 bucket in US: acceptable, Cloudflare caches `api.` reads; full cold miss adds one transatlantic hop (~80–100 ms).
 - Launch with 10 seeds (`seeds.txt`), grow after Search Console shows indexation.
@@ -123,7 +123,7 @@ SPA renders ReactFlow canvas from client-side fetches: search engines see empty 
 
 - Go, `html/template`, one Clever Cloud app replacing current proxy app. Routes in §2. Existing `/proxy` and `/health` handlers kept as-is.
 - `/proxy` hardening (must ship before DNS cutover). Upstream stays open: any public mirror allowed (dependencies can live on other GOPROXY mirrors), no allowlist. Risk reduced by shape, not host:
-  1. **CORS**: `Access-Control-Allow-Origin` echoes request `Origin` only when in `TRUSTED_ORIGINS` (default `https://go-mod-graph.samber.dev`, `http://localhost:5173`); else no CORS header. Stops other websites using proxy from browsers (not `curl`; items 2–6 do). Replaces today's `ALLOWED_ORIGINS` default `*`.
+  1. **CORS**: every response carries the same static `Access-Control-Allow-Origin`: the first entry of `TRUSTED_ORIGINS` (default `https://go-mod-graph.samber.dev`). Never echoed from the request, no `Vary: Origin`, preflight answers identically, so Cloudflare (Free ignores `Vary: Origin`) can cache `/proxy` safely. Browsers on other origins are blocked (not `curl`; items 2–6 do). After cutover the SPA is same-origin and needs no CORS; local dev uses `TRUSTED_ORIGINS=http://localhost:5173`. Replaces today's `ALLOWED_ORIGINS` default `*`.
   2. **Methods**: `GET`, `HEAD`, `OPTIONS` only (today also forwards `POST` and any method).
   3. **Path shape**: only GOPROXY protocol paths: `/<escaped-module>/@v/list`, `/@v/<escaped-version>.info|.mod|.zip`, `/<escaped-module>/@latest`. Anything else ⇒ 400. No query string forwarded.
   4. **Upstream URL**: `https` only, no credentials in URL, no IP-literal host. Dialer resolves host, refuses private, loopback, link-local, multicast, cloud-metadata ranges (SSRF). Redirects re-checked with same rule, max 3.
@@ -260,16 +260,19 @@ Label `crawler` = normalized bot name from allowlist of ~50 names, else `other`.
 
 HTTP:
 
-- `http_requests_total{route, method, status, class, crawler, verified}` ⇒ crawler req/s = `rate(...[1m])` per crawler / per class.
-- `http_request_duration_seconds{route, class}` (histogram).
-- `http_response_bytes_total{route, class}`, `http_requests_in_flight`.
-- `route` = route template (`module_hub`, `module_version`, `compare`, `feed`, `sitemap`, `badge`, `spa`, `proxy`, `asset`, `other`), never raw path.
+- One middleware wraps every handler. `http_request_duration_seconds{handler, method, status_class, class}` (histogram) measures handler entry to last byte handed to the server. Buckets: 1 ms, 2.5 ms, 5 ms, 10 ms, 25 ms, 50 ms, 100 ms, 250 ms, 500 ms, 1 s, 2.5 s, 5 s, 10 s (static files answer in 1-5 ms, SSR renders in 10-250 ms, cold upstream proxy calls in 0.25-5 s).
+- `http_requests_total{handler, method, status_class, class}`, `http_requests_in_flight{handler}`, `http_response_bytes_total{handler, class}`.
+- `crawler_requests_total{crawler, class, verified, status_class}` (bots only) ⇒ crawler req/s = `rate(...[1m])` per crawler / per class. Kept apart from `http_*` so `crawler` and `verified` do not multiply the histogram series.
+- `handler` = stable name registered next to each route, never a raw path: `spa`, `asset`, `proxy`, `health`, `metrics`, `not_found`, later `module_hub`, `module_version`, `compare`, `feed`, `sitemap`, `badge`. Missing static files and unknown paths are `not_found`.
+- `method` = `GET`, `HEAD`, `OPTIONS`, `POST` or `other`. `status_class` = `2xx`, `3xx`, `4xx`, `5xx` (a panic counts as `5xx`, even after headers were sent).
+- Every response carries `Server-Timing: app;dur=<ms>` (time until the response headers are written).
+- Series budget: worst case ~16k for the histogram family, ~2-3k in practice (2-3 methods, 3-4 status classes, 4-6 classes seen).
 
 SEO serving:
 
 - `pages_served_total{page_type, class, indexable}` (indexable = no `noindex`).
 - `not_found_total{page_type, class}` (demand for modules not crawled yet).
-- `crawler_status_total{crawler, status_class}` (any 5xx/429 for `search_engine` = alert).
+- Alert on `crawler_requests_total{class="search_engine", status_class=~"5xx|429"}`. In this metric only, `status_class` also takes the value `429` (split out of `4xx`).
 
 Render and data:
 
@@ -291,7 +294,7 @@ Human traffic and AI referrals (aggregate counters only, no IP, no cookie, no pe
 
 Proxy (`/proxy`):
 
-- `proxy_requests_total{upstream_allowed, status}`, `proxy_duration_seconds`, `proxy_bytes_total`.
+- `proxy_requests_total{upstream_host_class (default|other|none), status}`, `proxy_rejections_total{reason}` (`method`, `path`, `ssrf`, `size`), `proxy_duration_seconds`, `proxy_bytes_total`.
 
 Runtime:
 
@@ -303,13 +306,13 @@ Weekly job (written as public JSON `/v1/stats/crawl-<YYYY-Www>.json` + job summa
 
 ### Logs
 
-- `slog` JSON, one line per request: route, status, duration, class, crawler, verified, cf_cache, page_type. No IP, no full UA stored beyond parsed crawler name (see §15 privacy question).
+- `slog` JSON, one line per request: handler, method, status, duration_ms, bytes, class, crawler, verified, cf_cache, page_type. No IP, no full UA stored beyond parsed crawler name (see §15 privacy question).
 - Sampling: 100% for bots and errors, 10% for `human` 2xx.
 
 ### Dashboards and alerts
 
 - Dashboard "Crawlers": req/s per class (stacked), top crawlers, verified vs spoofed, status mix per crawler, pages/day per crawler and page_type.
-- Dashboard "Serving": p50/p95 latency per route, render time, data fetch time + `cf_cache` hit ratio, LRU hit ratio, memory vs `GOMEMLIMIT`.
+- Dashboard "Serving": p50/p95 latency per handler, render time, data fetch time + `cf_cache` hit ratio, LRU hit ratio, memory vs `GOMEMLIMIT`.
 - Alerts: any 5xx/429 to `search_engine` over 5 min; origin 5xx > 1 %; p95 > 500 ms for 15 min; `data_age_seconds` > 8 days; reload error; RSS > 450 MB; spoofed bot rate spike.
 - Backend: Clever Cloud metrics (scrapes `/metrics`), dashboards + alerts in Clever Cloud's Grafana. Label cardinality budget: < 10k series.
 
