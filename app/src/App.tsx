@@ -3,7 +3,9 @@ import ReactFlow, {
   Background,
   Controls,
   MiniMap,
+  MarkerType,
 } from 'reactflow';
+import type { EdgeMarker } from 'reactflow';
 import 'reactflow/dist/style.css';
 import { STORAGE_KEYS } from './services/types';
 import {
@@ -22,6 +24,11 @@ import { useDarkMode } from './hooks/useDarkMode';
 import { usePostHog } from '@posthog/react';
 import './App.css';
 
+// Custom node type (module-level so the object identity is stable)
+const nodeTypes = {
+  custom: CustomNode,
+};
+
 function App() {
   const posthog = usePostHog();
   // Dark mode hook
@@ -38,8 +45,8 @@ function App() {
   // Module input hook
   const { moduleInput, setModuleInput, parseModuleInput } = useModuleInput();
 
-  // Release selector state
-  const [selectedRelease, setSelectedVersion] = useState<string | null>(null);
+  // Release selector state: always mirrors the release suffix of the module input
+  const selectedRelease = parseModuleInput(moduleInput).release;
 
   // Graph management hook
   const {
@@ -57,6 +64,7 @@ function App() {
 
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
   const focusOnTopNodeRef = useRef(false);
+  const hasReadUrlParamsRef = useRef(false);
 
   // Save includeWeights to localStorage whenever it changes
   useEffect(() => {
@@ -69,8 +77,10 @@ function App() {
   }, [proxyUrl]);
 
   // Read URL parameters on mount
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
+    if (hasReadUrlParamsRef.current) return;
+    hasReadUrlParamsRef.current = true;
+
     const params = new URLSearchParams(window.location.search);
     const modParam = params.get('mod');
     const versionParam = params.get('version');
@@ -79,19 +89,10 @@ function App() {
       const combinedInput = versionParam ? `${modParam}@${versionParam}` : modParam;
       setModuleInput(combinedInput);
       if (versionParam) {
-        setSelectedVersion(versionParam);
         loadGraph(combinedInput, versionParam);
       }
     }
-  }, []); // Run once on mount
-
-  // Extract version from module input and move to selector
-  useEffect(() => {
-    const { release } = parseModuleInput(moduleInput);
-    if (release !== selectedRelease) {
-      setSelectedVersion(release);
-    }
-  }, [moduleInput, selectedRelease, parseModuleInput]);
+  }, [loadGraph, setModuleInput]); // Guarded by ref: runs once on mount
 
   // Sync URL with state changes (without adding to history)
   useEffect(() => {
@@ -115,7 +116,6 @@ function App() {
 
   const handleHomeClick = useCallback(() => {
     setModuleInput('');
-    setSelectedVersion(null);
     clearGraph();
     window.history.replaceState({}, '', window.location.pathname); // Clear URL params
   }, [setModuleInput, clearGraph]);
@@ -133,7 +133,6 @@ function App() {
   const handleExampleClick = (modulePath: string) => {
     posthog?.capture('example_clicked', { module_path: modulePath });
     setModuleInput(modulePath);
-    setSelectedVersion(null);
     // Load the graph immediately with the provided path
     loadGraph(modulePath, null);
   };
@@ -144,7 +143,6 @@ function App() {
       module_path: path,
       release,
     });
-    setSelectedVersion(release);
     // Update the input to include the version
     if (path && path.includes('.')) {
       const updatedInput = `${path}@${release}`;
@@ -155,7 +153,6 @@ function App() {
   };
 
   const handleReleaseClear = () => {
-    setSelectedVersion(null);
     // Remove the version from the input
     const { path } = parseModuleInput(moduleInput);
     if (path) {
@@ -163,18 +160,10 @@ function App() {
     }
   };
 
-  // Custom node type
-  const nodeTypes = useMemo(
-    () => ({
-      custom: CustomNode,
-    }),
-    [includeWeights]
-  );
-
   // Calculate total size from nodes
   const totalSize = useMemo(() => {
     return nodes.reduce((sum, node) => {
-      const size = (node.data as any).size;
+      const size = node.data.size;
       return sum + (typeof size === 'number' ? size : 0);
     }, 0);
   }, [nodes]);
@@ -186,19 +175,19 @@ function App() {
       const baseStyle = typeof edge.style === 'object' && edge.style !== null ? edge.style : {};
       const baseMarkerEnd = edge.markerEnd && typeof edge.markerEnd === 'object'
         ? edge.markerEnd
-        : { type: 'arrowclosed' as any, width: 20, height: 20, color: '#57534e' };
+        : { type: MarkerType.ArrowClosed, width: 20, height: 20, color: '#57534e' };
       return {
         ...edge,
         style: {
-          ...(baseStyle as Record<string, any>),
+          ...baseStyle,
           stroke: isHovered ? '#1e40af' : '#57534e',
           strokeWidth: isHovered ? 4 : 2.5,
           opacity: isHovered ? 1 : 0.8,
         },
         markerEnd: {
-          ...(baseMarkerEnd as Record<string, any>),
+          ...baseMarkerEnd,
           color: isHovered ? '#1e40af' : '#57534e',
-        } as any,
+        } satisfies EdgeMarker,
       };
     });
   }, [edges, hoveredEdgeId]);
@@ -277,7 +266,7 @@ function App() {
               defaultEdgeOptions={{
                 type: 'bezier',
                 style: { stroke: '#57534e', strokeWidth: 2.5, opacity: 0.8 },
-                markerEnd: { type: 'arrowclosed' as any, width: 20, height: 20, color: '#57534e' },
+                markerEnd: { type: MarkerType.ArrowClosed, width: 20, height: 20, color: '#57534e' },
               }}
               style={{ backgroundColor: 'var(--color-bg)' }}
             >

@@ -19,6 +19,13 @@ export type FlowNodeData = DependencyNode & {
   y: number;
 };
 
+// Edge as produced by the dependency tree flattening
+export type FlowEdgeData = {
+  id: string;
+  source: string;
+  target: string;
+};
+
 export type StorageKeys = {
   readonly PROXY_URL: string;
   readonly INCLUDE_WEIGHTS: string;

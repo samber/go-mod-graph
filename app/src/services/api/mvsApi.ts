@@ -1,6 +1,6 @@
 // Minimal Version Selection (MVS) algorithm implementation
 
-import type { GoModule, DependencyNode } from '../types';
+import type { GoModule, DependencyNode, FlowEdgeData } from '../types';
 import { normalizeModulePath, getGoMod } from './moduleApi';
 import { getModuleSize } from './sizeApi';
 
@@ -120,7 +120,7 @@ export const buildDependencyTreeWithMVS = async (
               requiredBy: path,
             });
           }
-        } catch (e) {
+        } catch {
           // Module failed to load, mark with unknown version
           dependencies.set(path, []);
         }
@@ -149,7 +149,7 @@ export const buildDependencyTreeWithMVS = async (
             requiredBy: path,
           });
         }
-      } catch (e) {
+      } catch {
         // Module failed to load
         dependencies.set(path, []);
       }
@@ -232,7 +232,7 @@ export const flattenDependencyTree = (root: DependencyNode) => {
     level = 0,
     horizontalOffset = 0,
     visited = new Set<string>()
-  ): { nodes: Map<string, FlowNodeData>; edges: Map<string, any> } => {
+  ): { nodes: Map<string, FlowNodeData>; edges: Map<string, FlowEdgeData> } => {
     if (visited.has(node.id)) {
       return { nodes, edges };
     }
