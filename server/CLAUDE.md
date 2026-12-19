@@ -23,6 +23,7 @@
 - `DATA_BASE_URL`: data API root, default `https://api.go-mod-graph.samber.dev/v1/`. https only (http allowed for localhost).
 - `DATA_DIR`: dev only. Read a crawler `-out` directory (contains `v1/`) instead of the API.
 - `RELOAD_TOKEN`: enables `POST /internal/reload` with `Authorization: Bearer <token>` (constant-time check). Reloads advisories, retractions, catalog, compare pairs, feed; clears the LRUs. A failed reload keeps the old data.
+- `SSR_MAX_INFLIGHT`: SSR concurrency limit, integer > 0, default `64`. Invalid value: startup error. See "Cache tags and shedding".
 - `GOMEMLIMIT`: set on Clever Cloud (Go runtime, not read by code). Spec value `400MiB`.
 
 ## Layout
@@ -31,7 +32,7 @@
 - `internal/app`: wiring, `http.Server` timeouts, graceful shutdown, `/health`.
 - `internal/proxy`: `/proxy` handler, path validation, SSRF-safe dialer.
 - `internal/spa`: `go:embed all:dist`, cache headers. `dist/` is gitignored except `.gitkeep`.
-- `internal/httpx`: the single `Instrument` middleware (classify, time, metrics, log, `Server-Timing`), `Recover`, `Named` handler registration.
+- `internal/httpx`: the single `Instrument` middleware (classify, time, metrics, log, `Server-Timing`), `Recover`, `Named` handler registration, `Limiter` (SSR overload shedding).
 - `internal/bots`: traffic class, crawler, verified, referral source.
 - `internal/metrics`: registry, collectors, basic-auth handler.
 - `internal/config`: env parsing.
@@ -63,15 +64,24 @@ Run all before saying done:
 - No client JS except the theme toggle script (`static/theme.js`, hashed `/assets/theme.<hash>.js`, `defer`, same origin, CSP `script-src 'self'`, no inline script). It shares the SPA storage key `go-mod-graph.darkMode` and `<html>` classes `dark`/`light`; without JS the CSS follows `prefers-color-scheme`. The other `<script>` is the JSON-LD data block. One `<h1>`, self canonical, `noindex, follow` when the version graph equals the previous release (`diff` empty, previous not null).
 - Title and description never carry advisory counts.
 - Output is deterministic: no clock, no map iteration. ETag = hash of the body.
-- Cache-Control per route class: constants in `internal/pages/pages.go` (spec §7).
+- Cache-Control per route class: constants in `internal/pages/pages.go` (spec §7). Lists (`/top/*`, `/feed/*`, `/feed.xml`, `/sitemaps/*`) use `cacheList`: `max-age=300, s-maxage=3600, stale-while-revalidate=3600, stale-if-error=86400`. Hubs, compare, badges, robots: `s-maxage` 30 days. Version pages: 7 days.
 - Only the catalog (`modules.json`) gates module pages: unknown modules never reach the data API.
 - Seeds are ranked by `used_by` at load (max 2,000 index reads); more seeds still list in `/top/<n>/`.
 - Weekly feed pages derive from `feed.json` (last 1,000 releases): only closed weeks fully inside that window exist.
+
+## Cache tags and shedding
+
+- Every server-rendered response sets `Cache-Tag` (header only, never in the HTML body). Cloudflare strips it. Names are constants in `internal/pages/tags.go`: the purge workflow (spec §7) depends on them.
+- Tags: hub `modules,hub,latest,<seed|dependency>,m:<esc>`; version `modules,version,<seed|dependency>,m:<esc>` plus `latest` when it is the latest release; badge `modules,badge,latest,m:<esc>`; compare `lists,compare,latest`; top `lists,top`; feed, feed week, feed.xml `lists,feed`; sitemaps `lists,sitemap`; robots `lists`; HTML 404 `notfound`.
+- `<esc>` = `module.EscapePath`. The `m:` tag is skipped above 1,024 bytes. `seed` = catalog seed flag. Redirects, 5xx and shed 503 carry no tag.
+- Add a route class: add its tags, extend `TestCacheTagPerRouteClass` (`internal/pages/cachetag_test.go`).
+- Shedding: `httpx.Limiter` wraps only the SSR handlers (`h.ssr` in `pages.Register`). Above `SSR_MAX_INFLIGHT` in flight: 503, `Retry-After: 30`, `Cache-Control: no-store`, small HTML body, no `Cache-Tag`. `/proxy`, `/health`, `/metrics`, SPA, `/assets`, `/internal/reload` are never shed. A new SSR route must go through `h.ssr`.
 
 ## Metrics
 
 - Request series carry `handler` (name registered with `httpx.Named`, never a raw path), `method`, `status_class`, `class`.
 - Add a handler: add its name to `httpx.Handlers`, wrap with `httpx.Named`, add a case to the per-handler metrics test.
+- Shedding series: `ssr_shed_total{handler}` (counter), `ssr_inflight` (gauge, no label).
 - SSR series: `data_fetch_*`, `lru_*`, `render_*`, `advisories_loaded`, `retractions_loaded`, `modules_indexed`, `data_reload_*`, `data_age_seconds` (`internal/metrics/seo.go`).
 - Cardinality: worst case ~16k histogram series, realistic 2-3k. Warn the user before adding a label to `http_request_duration_seconds`.
 - Bot classes and crawler allowlist: `internal/bots/rules.go`. Keep the allowlist near 50 names.

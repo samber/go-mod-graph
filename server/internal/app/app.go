@@ -95,7 +95,15 @@ func NewHandler(cfg config.Config, d Deps) (http.Handler, error) {
 		source = data.NewHTTPSource(cfg.DataBaseURL, nil, seo)
 	}
 	store := data.NewStore(data.Options{Source: source, Logger: logger, Observer: seo})
-	pg, err := pages.New(pages.Options{Store: store, Logger: logger, Observer: seo, ReloadToken: cfg.ReloadToken})
+	// config.Load always sets a positive limit; a hand-built Config (tests) falls back to the default.
+	maxInflight := cfg.SSRMaxInflight
+	if maxInflight <= 0 {
+		maxInflight = config.DefaultSSRMaxInflight
+	}
+	pg, err := pages.New(pages.Options{
+		Store: store, Logger: logger, Observer: seo, ReloadToken: cfg.ReloadToken,
+		Limiter: httpx.NewLimiter(maxInflight, m),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("build pages: %w", err)
 	}

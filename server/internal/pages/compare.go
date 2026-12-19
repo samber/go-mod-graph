@@ -159,7 +159,7 @@ func (h *Handlers) compare(r *http.Request) (*response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &response{status: http.StatusOK, contentType: htmlType, body: body, cache: cacheDefault, canonical: h.absolute(comparePagePath(slug))}, nil
+	return &response{status: http.StatusOK, contentType: htmlType, body: body, cache: cacheDefault, tags: tagsCompare, canonical: h.absolute(comparePagePath(slug))}, nil
 }
 
 func sideOf(v *data.Version) compareSide {

@@ -35,13 +35,18 @@ const (
 	DefaultSiteURL = "https://go-mod-graph.samber.dev"
 
 	// Cache-Control values per route class (spec §7). s-maxage is the Cloudflare edge TTL,
-	// max-age the browser TTL. Purges (weekly job) refresh hubs and lists before their edge TTL ends.
+	// max-age the browser TTL. Purges are by Cache-Tag (tags.go): the weekly job purges "latest" and
+	// "lists", a site deploy purges the hostname.
 	//
-	// Version pages are never purged: advisories refresh through the 7-day TTL plus revalidation.
+	// Version pages: 7-day edge TTL is the ceiling for advisory refresh when no purge runs; the
+	// weekly "latest" purge refreshes the latest version of each module sooner (newer-version notice).
 	cacheVersionPage = "public, max-age=3600, s-maxage=604800, stale-while-revalidate=604800, stale-if-error=604800"
-	// Closed feed weeks and weekly sitemaps never change.
-	cacheFrozen = "public, max-age=3600, s-maxage=2592000, stale-while-revalidate=604800, stale-if-error=604800"
-	// Hubs, comparisons, rankings, feeds, badges and sitemap index/recent: purged by URL.
+	// Lists (rankings, feeds, feed weeks, sitemaps) change with every crawl and have the most
+	// fetched URLs: a 1 hour edge TTL bounds staleness when a purge is missed, 5 min in browsers,
+	// and stale-if-error keeps answering for a day when the origin is down.
+	cacheList = "public, max-age=300, s-maxage=3600, stale-while-revalidate=3600, stale-if-error=86400"
+	// Hubs, comparisons, badges and robots.txt: 30-day edge TTL because the weekly "latest" and
+	// "lists" tag purges, not expiry, refresh them.
 	cacheDefault = "public, max-age=300, s-maxage=2592000"
 	// A missing page may exist after the next crawl: keep the negative answer short.
 	cacheNotFound = "public, max-age=60"
@@ -126,6 +131,8 @@ type Options struct {
 	SiteURL string
 	// ReloadToken enables POST /internal/reload when non-empty.
 	ReloadToken string
+	// Limiter sheds SSR requests above its concurrency limit. Nil means no limit.
+	Limiter *httpx.Limiter
 }
 
 // Handlers serves every SSR route.
@@ -134,6 +141,7 @@ type Handlers struct {
 	log        *slog.Logger
 	obs        RenderObserver
 	siteURL    string
+	limiter    *httpx.Limiter
 	token      [sha256.Size]byte
 	hasToken   bool
 	templates  map[string]*template.Template
@@ -148,7 +156,7 @@ type Handlers struct {
 
 // New parses the embedded templates and hashes the stylesheet.
 func New(o Options) (*Handlers, error) {
-	h := &Handlers{store: o.Store, log: o.Logger, obs: o.Observer, siteURL: strings.TrimRight(o.SiteURL, "/")}
+	h := &Handlers{store: o.Store, log: o.Logger, obs: o.Observer, limiter: o.Limiter, siteURL: strings.TrimRight(o.SiteURL, "/")}
 	if h.log == nil {
 		h.log = slog.Default()
 	}
@@ -207,16 +215,16 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	// ServeMux would answer a missing trailing slash with a 307; the spec asks for a 301 (§6).
 	slashRedirects := map[string]string{"/m": httpx.HandlerModuleHub, "/compare": httpx.HandlerCompare, "/top": httpx.HandlerTop, "/feed": httpx.HandlerFeed}
 	for path, name := range slashRedirects {
-		mux.Handle(path, httpx.Named(name, ro(h.page(name, func(*http.Request) (*response, error) { return redirect(path + "/"), nil }))))
+		mux.Handle(path, h.ssr(name, ro(h.page(name, func(*http.Request) (*response, error) { return redirect(path + "/"), nil }))))
 	}
 	mux.Handle("/m/", ro(http.HandlerFunc(h.moduleRoute)))
-	mux.Handle("/compare/", httpx.Named(httpx.HandlerCompare, ro(h.page(httpx.HandlerCompare, h.compare))))
-	mux.Handle("/top/", httpx.Named(httpx.HandlerTop, ro(h.page(httpx.HandlerTop, h.top))))
+	mux.Handle("/compare/", h.ssr(httpx.HandlerCompare, ro(h.page(httpx.HandlerCompare, h.compare))))
+	mux.Handle("/top/", h.ssr(httpx.HandlerTop, ro(h.page(httpx.HandlerTop, h.top))))
 	mux.Handle("/feed/", ro(http.HandlerFunc(h.feedRoute)))
-	mux.Handle("/feed.xml", httpx.Named(httpx.HandlerFeedXML, ro(h.page(httpx.HandlerFeedXML, h.feedXML))))
-	mux.Handle("/badge/", httpx.Named(httpx.HandlerBadge, ro(h.page(httpx.HandlerBadge, h.badge))))
-	mux.Handle("/sitemaps/", httpx.Named(httpx.HandlerSitemap, ro(http.HandlerFunc(h.sitemap))))
-	mux.Handle("/robots.txt", httpx.Named(httpx.HandlerRobots, ro(h.page(httpx.HandlerRobots, h.robots))))
+	mux.Handle("/feed.xml", h.ssr(httpx.HandlerFeedXML, ro(h.page(httpx.HandlerFeedXML, h.feedXML))))
+	mux.Handle("/badge/", h.ssr(httpx.HandlerBadge, ro(h.page(httpx.HandlerBadge, h.badge))))
+	mux.Handle("/sitemaps/", h.ssr(httpx.HandlerSitemap, ro(http.HandlerFunc(h.sitemap))))
+	mux.Handle("/robots.txt", h.ssr(httpx.HandlerRobots, ro(h.page(httpx.HandlerRobots, h.robots))))
 	if h.hasToken {
 		mux.Handle("/internal/reload", httpx.Named(httpx.HandlerReload, http.HandlerFunc(h.reload)))
 	}
@@ -276,6 +284,13 @@ type response struct {
 	retryAfter bool
 	// csp overrides the page content-security-policy.
 	csp string
+	// tags is the Cache-Tag header value (tags.go). Empty for redirects and errors: nothing to purge.
+	tags string
+}
+
+// ssr registers an SSR handler under its metrics name, behind the concurrency limiter.
+func (h *Handlers) ssr(name string, next http.Handler) http.Handler {
+	return httpx.Named(name, h.limiter.Wrap(name, next))
 }
 
 const (
@@ -300,9 +315,9 @@ func (h *Handlers) unavailable() *response {
 func (h *Handlers) notFound() *response {
 	body, err := h.exec("notfound", "notfound", notFoundView{Head: h.head("Page not found | "+SiteName, "This page does not exist.", "", true)})
 	if err != nil {
-		return &response{status: http.StatusNotFound, contentType: textType, cache: cacheNotFound, body: []byte("not found\n")}
+		return &response{status: http.StatusNotFound, contentType: textType, cache: cacheNotFound, body: []byte("not found\n"), tags: tagsNotFound}
 	}
-	return &response{status: http.StatusNotFound, contentType: htmlType, cache: cacheNotFound, body: body, noindex: true}
+	return &response{status: http.StatusNotFound, contentType: htmlType, cache: cacheNotFound, body: body, noindex: true, tags: tagsNotFound}
 }
 
 // fail maps a data error to the status the spec asks for: 404 for missing data, 503 for the rest.
@@ -341,6 +356,9 @@ func (h *Handlers) write(w http.ResponseWriter, r *http.Request, resp *response)
 	}
 	hd.Set("Content-Type", resp.contentType)
 	hd.Set("Cache-Control", resp.cache)
+	if resp.tags != "" {
+		hd.Set(cacheTagHeader, resp.tags)
+	}
 	if strings.HasPrefix(resp.contentType, "text/html") {
 		csp := contentSecurityPolicy
 		if resp.csp != "" {

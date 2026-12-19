@@ -194,7 +194,7 @@ func TestCacheControlPerRoute(t *testing.T) {
 	e := newEnv(t, "")
 	const (
 		versionCache = "public, max-age=3600, s-maxage=604800, stale-while-revalidate=604800, stale-if-error=604800"
-		frozenCache  = "public, max-age=3600, s-maxage=2592000, stale-while-revalidate=604800, stale-if-error=604800"
+		listCache    = "public, max-age=300, s-maxage=3600, stale-while-revalidate=3600, stale-if-error=86400"
 		otherCache   = "public, max-age=300, s-maxage=2592000"
 	)
 	cases := []struct{ path, want string }{
@@ -202,16 +202,16 @@ func TestCacheControlPerRoute(t *testing.T) {
 		{versionAzure, versionCache},
 		{hubLo, otherCache},
 		{comparePath, otherCache},
-		{"/top/", otherCache},
-		{"/feed/", otherCache},
-		{"/feed/2026-W07/", frozenCache},
-		{"/feed.xml", otherCache},
+		{"/top/", listCache},
+		{"/feed/", listCache},
+		{"/feed/2026-W07/", listCache},
+		{"/feed.xml", listCache},
 		{"/badge/github.com/samber/lo.svg", otherCache},
 		{"/robots.txt", otherCache},
-		{"/sitemaps/index.xml", otherCache},
-		{"/sitemaps/recent.xml", otherCache},
-		{"/sitemaps/hubs-1.xml", otherCache},
-		{"/sitemaps/versions-2026-W07.xml", frozenCache},
+		{"/sitemaps/index.xml", listCache},
+		{"/sitemaps/recent.xml", listCache},
+		{"/sitemaps/hubs-1.xml", listCache},
+		{"/sitemaps/versions-2026-W07.xml", listCache},
 		{"/m/example.com/unknown/", "public, max-age=60"},
 	}
 	for _, tc := range cases {
