@@ -7,7 +7,7 @@ a:hover{color:var(--accent-hover)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .skip-link{position:absolute;left:-999px}
 .skip-link:focus{left:1rem;top:1rem;z-index:300;padding:.5rem 1rem;background:var(--bg);border-radius:var(--r-2)}
-.wrap{width:100%;max-width:var(--page-w);margin:0 auto;padding:0 var(--page-pad)}
+.wrap{width:100%;max-width:var(--page-w);margin:0 auto;padding-inline:var(--page-pad)}
 main{flex:1 0 auto;padding-top:2.5rem;padding-bottom:4rem}
 h1{font-size:clamp(1.6rem,1.2rem + 1.6vw,2.125rem);line-height:1.2;font-weight:650;letter-spacing:-.02em;margin:1rem 0 .75rem;overflow-wrap:anywhere}
 h2{font-size:1.3rem;line-height:1.3;font-weight:650;letter-spacing:-.01em;margin:3rem 0 1rem;padding-top:1.5rem;border-top:1px solid var(--border)}
