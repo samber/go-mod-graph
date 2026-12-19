@@ -95,13 +95,14 @@ func moduleKeyDir(mod string) (string, error) {
 
 // rawKey is the GOPROXY-style key of a raw cache file; ext is ".mod" or ".info".
 func rawKey(mod, ver, ext string) (string, error) {
+	// A requirement naming an invalid module path or version is a permanent property of that go.mod, not a transient failure.
 	escMod, err := module.EscapePath(mod)
 	if err != nil {
-		return "", fmt.Errorf("escape module path %q: %w", mod, err)
+		return "", fmt.Errorf("%w: escape module path %q: %v", ErrMalformed, mod, err)
 	}
 	escVer, err := module.EscapeVersion(ver)
 	if err != nil {
-		return "", fmt.Errorf("escape version %q: %w", ver, err)
+		return "", fmt.Errorf("%w: escape version %q: %v", ErrMalformed, ver, err)
 	}
 	return escMod + "/@v/" + escVer + ext, nil
 }

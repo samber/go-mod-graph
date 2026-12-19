@@ -23,6 +23,12 @@ func TestKeyBuildersEscape(t *testing.T) {
 	assert.Equal(t, "github.com/!burnt!sushi/toml/@v/v1.0.0.mod", k)
 }
 
+func TestRawKeyInvalidPathIsPermanent(t *testing.T) {
+	_, err := rawKey("gofpdf", "v1.0.0", ".mod")
+	require.ErrorIs(t, err, ErrMalformed)
+	assert.True(t, isPermanent(err), "recorded in the graph errors, never retried forever")
+}
+
 func TestKeyBuildersRejectTraversal(t *testing.T) {
 	for _, mod := range []string{"../x", "a/../../b", "/abs", "", "a b"} {
 		_, err := versionKey(mod, "v1.0.0")

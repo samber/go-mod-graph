@@ -555,6 +555,17 @@ func TestCrawlNoNewVersionReadsOnlyLatestPerSeed(t *testing.T) {
 	assert.Equal(t, 2, cs.total(), "one read per seed, for used_by")
 }
 
+func TestCrawlInvalidDependencyPathIsRecordedNotFatal(t *testing.T) {
+	e := newEnv(t, "example.com/m")
+	e.proxy.setList("example.com/m", "v1.0.0")
+	e.proxy.addRawMod("example.com/m", "v1.0.0", "module example.com/m\n\ngo 1.21\n\nrequire gofpdf v1.0.0\n")
+	st, err := e.run(0, true)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, st.VersionsWritten.Load())
+	d := e.doc("v1/modules/example.com/m/@v/v1.0.0.json")
+	assert.Equal(t, [][3]string{{"gofpdf", "v1.0.0", "malformed"}}, d.Errors)
+}
+
 func TestCrawlSeedListFailureKeepsStoredReleasesInFeedAndIndex(t *testing.T) {
 	e := newEnv(t, testRoot)
 	e.populate()

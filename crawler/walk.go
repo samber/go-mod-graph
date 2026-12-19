@@ -207,6 +207,11 @@ func (c *Crawler) walkLevel(ctx context.Context, d int, names []string, st *Stat
 // discover records a module seen in a graph of a depth-d module: new modules enter the
 // frontier at d+1, known ones keep the smaller depth.
 func (c *Crawler) discover(path string, depth int) {
+	if err := module.CheckPath(path); err != nil {
+		// A go.mod can require anything: an invalid path is not a module and has no page.
+		slog.Debug("not a module path, not discovered", "path", path, "err", err)
+		return
+	}
 	if m, ok := c.mods[path]; ok {
 		m.depth = min(m.depth, depth)
 		return
