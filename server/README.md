@@ -1,87 +1,40 @@
-# Go Module Graph Proxy
+# go-mod-graph server
 
-A simple Go proxy server to bypass proxy.golang.org CDN restrictions when accessing Go module proxies from the browser.
+One Go binary serving the SPA, a hardened GOPROXY relay and Prometheus metrics.
 
-## Features
+## Routes
 
-- **CORS-enabled**: Allows cross-origin requests from your frontend
-- **Configurable proxy**: Forward requests to any Go module proxy (defaults to proxy.golang.org)
-- **Static file serving**: Also serves the frontend built files
-- **Health check endpoint**: `/health` for monitoring
+- `/` SPA (embedded `app/dist`)
+- `/proxy?path=/github.com/samber/lo/@v/list&proxy=https://proxy.golang.org` GOPROXY relay (`proxy` optional)
+- `/health` JSON status
+- `/metrics` Prometheus text, basic auth
 
-## Installation
-
-```bash
-cd proxy
-go mod init go-mod-graph-proxy
-go get .
-```
-
-## Usage
-
-### Development
-
-```bash
-# From the proxy directory
-go run main.go
-```
-
-The server will start on `http://localhost:8080`
-
-### API Endpoints
-
-#### Proxy Request
-
-```
-GET /proxy?path=<module_path>&proxy=<proxy_url>
-```
-
-Parameters:
-- `path` (required): The Go module path to proxy (e.g., `/github.com/stretchr/testify/@v/list`)
-- `proxy` (optional): The target Go module proxy URL (defaults to `https://proxy.golang.org`)
-
-Example:
-```
-GET http://localhost:8080/proxy?path=/github.com/stretchr/testify/@v/list
-```
-
-#### Health Check
-
-```
-GET /health
-```
-
-Returns:
-```json
-{"status":"ok","service":"go-mod-graph-proxy"}
-```
-
-## Integrating with Frontend
-
-Update your `src/services/goProxy.ts` to use the local proxy:
-
-```typescript
-const fetchFromProxy = async (proxyUrl: string, path: string): Promise<any> => {
-  // Use local proxy instead of direct call
-  const localProxyUrl = 'http://localhost:8080';
-  const url = `${localProxyUrl}/proxy?path=${encodeURIComponent(path)}&proxy=${encodeURIComponent(proxyUrl)}`;
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`HTTP error! status: ${response.status}`);
-  }
-  return response.text();
-};
-```
-
-## Building
-
-```bash
-go build -o go-mod-graph-proxy main.go
-./go-mod-graph-proxy
-```
+`/proxy` accepts `GET`, `HEAD`, `OPTIONS` and only GOPROXY protocol paths (escaped form, `!azure` for `Azure`):
+`/<module>/@v/list`, `/<module>/@v/<version>.info|.mod|.zip`, `/<module>/@latest`.
+Upstreams must be `https` and resolve to public addresses.
 
 ## Configuration
 
-You can modify the following constants in `main.go`:
-- `defaultProxyURL`: Default Go module proxy to use
-- `port`: Port to listen on
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `8080` | Listen port |
+| `TRUSTED_ORIGINS` | `https://go-mod-graph.samber.dev,http://localhost:5173` | Origins that get CORS headers on `/proxy` |
+| `METRICS_USER`, `METRICS_PASSWORD` | unset | `/metrics` basic auth. Unset: route disabled |
+
+## Development
+
+```bash
+# Go server only (SPA not embedded): http://localhost:8080
+cd server && go run .
+
+# Frontend dev server pointed at it
+cd app && VITE_GO_MOD_PROXY_URL=http://localhost:8080 npm run dev
+```
+
+## Build
+
+```bash
+make build   # app build, embed into server/internal/spa/dist, go build => server/bin/server
+```
+
+See [CLAUDE.md](./CLAUDE.md) for layout, gates and security notes.

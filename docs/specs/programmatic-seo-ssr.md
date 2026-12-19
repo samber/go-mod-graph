@@ -260,16 +260,19 @@ Label `crawler` = normalized bot name from allowlist of ~50 names, else `other`.
 
 HTTP:
 
-- `http_requests_total{route, method, status, class, crawler, verified}` ⇒ crawler req/s = `rate(...[1m])` per crawler / per class.
-- `http_request_duration_seconds{route, class}` (histogram).
-- `http_response_bytes_total{route, class}`, `http_requests_in_flight`.
-- `route` = route template (`module_hub`, `module_version`, `compare`, `feed`, `sitemap`, `badge`, `spa`, `proxy`, `asset`, `other`), never raw path.
+- One middleware wraps every handler. `http_request_duration_seconds{handler, method, status_class, class}` (histogram) measures handler entry to last byte handed to the server. Buckets: 1 ms, 2.5 ms, 5 ms, 10 ms, 25 ms, 50 ms, 100 ms, 250 ms, 500 ms, 1 s, 2.5 s, 5 s, 10 s (static files answer in 1-5 ms, SSR renders in 10-250 ms, cold upstream proxy calls in 0.25-5 s).
+- `http_requests_total{handler, method, status_class, class}`, `http_requests_in_flight{handler}`, `http_response_bytes_total{handler, class}`.
+- `crawler_requests_total{crawler, class, verified, status_class}` (bots only) ⇒ crawler req/s = `rate(...[1m])` per crawler / per class. Kept apart from `http_*` so `crawler` and `verified` do not multiply the histogram series.
+- `handler` = stable name registered next to each route, never a raw path: `spa`, `asset`, `proxy`, `health`, `metrics`, `not_found`, later `module_hub`, `module_version`, `compare`, `feed`, `sitemap`, `badge`. Missing static files and unknown paths are `not_found`.
+- `method` = `GET`, `HEAD`, `OPTIONS`, `POST` or `other`. `status_class` = `2xx`, `3xx`, `4xx`, `5xx` (a panic counts as `5xx`, even after headers were sent).
+- Every response carries `Server-Timing: app;dur=<ms>` (time until the response headers are written).
+- Series budget: worst case ~16k for the histogram family, ~2-3k in practice (2-3 methods, 3-4 status classes, 4-6 classes seen).
 
 SEO serving:
 
 - `pages_served_total{page_type, class, indexable}` (indexable = no `noindex`).
 - `not_found_total{page_type, class}` (demand for modules not crawled yet).
-- `crawler_status_total{crawler, status_class}` (any 5xx/429 for `search_engine` = alert).
+- Alert on `crawler_requests_total{class="search_engine", status_class=~"5xx|429"}`. In this metric only, `status_class` also takes the value `429` (split out of `4xx`).
 
 Render and data:
 
@@ -291,7 +294,7 @@ Human traffic and AI referrals (aggregate counters only, no IP, no cookie, no pe
 
 Proxy (`/proxy`):
 
-- `proxy_requests_total{upstream_allowed, status}`, `proxy_duration_seconds`, `proxy_bytes_total`.
+- `proxy_requests_total{upstream_host_class (default|other|none), status}`, `proxy_rejections_total{reason}` (`method`, `path`, `ssrf`, `size`), `proxy_duration_seconds`, `proxy_bytes_total`.
 
 Runtime:
 
@@ -303,13 +306,13 @@ Weekly job (written as public JSON `/v1/stats/crawl-<YYYY-Www>.json` + job summa
 
 ### Logs
 
-- `slog` JSON, one line per request: route, status, duration, class, crawler, verified, cf_cache, page_type. No IP, no full UA stored beyond parsed crawler name (see §15 privacy question).
+- `slog` JSON, one line per request: handler, method, status, duration_ms, bytes, class, crawler, verified, cf_cache, page_type. No IP, no full UA stored beyond parsed crawler name (see §15 privacy question).
 - Sampling: 100% for bots and errors, 10% for `human` 2xx.
 
 ### Dashboards and alerts
 
 - Dashboard "Crawlers": req/s per class (stacked), top crawlers, verified vs spoofed, status mix per crawler, pages/day per crawler and page_type.
-- Dashboard "Serving": p50/p95 latency per route, render time, data fetch time + `cf_cache` hit ratio, LRU hit ratio, memory vs `GOMEMLIMIT`.
+- Dashboard "Serving": p50/p95 latency per handler, render time, data fetch time + `cf_cache` hit ratio, LRU hit ratio, memory vs `GOMEMLIMIT`.
 - Alerts: any 5xx/429 to `search_engine` over 5 min; origin 5xx > 1 %; p95 > 500 ms for 15 min; `data_age_seconds` > 8 days; reload error; RSS > 450 MB; spoofed bot rate spike.
 - Backend: Clever Cloud metrics (scrapes `/metrics`), dashboards + alerts in Clever Cloud's Grafana. Label cardinality budget: < 10k series.
 

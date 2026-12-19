@@ -21,16 +21,16 @@ A web-based Go module dependency visualizer that helps you explore and understan
 
 ### Development
 
-Start both the proxy server and the frontend dev server:
+Start the Go server and the frontend dev server:
 
 ```bash
-# Terminal 1: Start the Go proxy server
-cd proxy
-go run main.go
+# Terminal 1: Go server (http://localhost:8080)
+cd server
+go run .
 
-# Terminal 2: Start the frontend dev server
+# Terminal 2: frontend dev server, pointed at the Go server
 cd app
-npm run dev
+VITE_GO_MOD_PROXY_URL=http://localhost:8080 npm run dev
 ```
 
 Open your browser and navigate to `http://localhost:5173`
@@ -38,20 +38,19 @@ Open your browser and navigate to `http://localhost:5173`
 ### Production Build
 
 ```bash
-export VITE_GO_MOD_PROXY_URL=xxxx
-export ALLOWED_ORIGINS=yyyy
 export PORT=8080
+export TRUSTED_ORIGINS=https://go-mod-graph.samber.dev
+export METRICS_USER=xxxx
+export METRICS_PASSWORD=yyyy
 
-# Build the frontend
-cd app
-npm run build
+# Build the frontend, embed it, build the Go server
+make build
 
-# Build the Go proxy server
-cd ../proxy
-go build -o go-mod-graph-proxy main.go
+./server/bin/server
 ```
 
-The built frontend files will be in `app/dist/`. The proxy server can serve these files directly.
+The SPA (`app/dist`) is embedded in the binary: the server serves the app at `/`, the GOPROXY relay at `/proxy`, `/health` and `/metrics`.
+`VITE_GO_MOD_PROXY_URL` is only needed when the SPA is hosted apart from the server.
 
 ## 🤝 Contributing
 
