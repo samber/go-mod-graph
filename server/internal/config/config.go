@@ -15,6 +15,10 @@ const (
 	DefaultProductionOrigin = "https://go-mod-graph.samber.dev"
 	// DefaultDevOrigin is the Vite dev server origin, so `npm run dev` works against a local server.
 	DefaultDevOrigin = "http://localhost:5173"
+
+	// DefaultDataBaseURL is the public data API (Cloudflare in front of object storage). The server
+	// reads it over HTTPS only and holds no storage credentials.
+	DefaultDataBaseURL = "https://api.go-mod-graph.samber.dev/v1/"
 )
 
 // Config holds every setting read from the environment.
@@ -26,6 +30,12 @@ type Config struct {
 	// MetricsUser and MetricsPassword protect /metrics. When either is empty the route is not served.
 	MetricsUser     string
 	MetricsPassword string
+	// DataBaseURL is the data API root (DATA_BASE_URL), with a trailing slash. Ignored when DataDir is set.
+	DataBaseURL string
+	// DataDir (DATA_DIR) reads a crawler output directory instead of the API. Development only.
+	DataDir string
+	// ReloadToken (RELOAD_TOKEN) enables POST /internal/reload. Empty: the route does not exist.
+	ReloadToken string
 }
 
 // Load builds a Config from getenv (os.Getenv in production, a map lookup in tests).
@@ -34,7 +44,15 @@ func Load(getenv func(string) string) (Config, error) {
 		Port:            valueOr(getenv("PORT"), DefaultPort),
 		MetricsUser:     getenv("METRICS_USER"),
 		MetricsPassword: getenv("METRICS_PASSWORD"),
+		DataDir:         strings.TrimSpace(getenv("DATA_DIR")),
+		ReloadToken:     getenv("RELOAD_TOKEN"),
 	}
+
+	dataBase, err := validateDataBaseURL(valueOr(getenv("DATA_BASE_URL"), DefaultDataBaseURL))
+	if err != nil {
+		return Config{}, fmt.Errorf("DATA_BASE_URL: %w", err)
+	}
+	cfg.DataBaseURL = dataBase
 
 	origins := []string{DefaultProductionOrigin, DefaultDevOrigin}
 	if raw := strings.TrimSpace(getenv("TRUSTED_ORIGINS")); raw != "" {
@@ -84,4 +102,23 @@ func validateOrigin(o string) error {
 		return fmt.Errorf("origin %q must not contain a path, query, fragment or credentials", o)
 	}
 	return nil
+}
+
+// validateDataBaseURL accepts an https URL, or http on a loopback host (tests and local mirrors),
+// and returns it with exactly one trailing slash. The server only ever appends escaped relative
+// paths to it, so the base is the single place the upstream host is decided.
+func validateDataBaseURL(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("invalid URL %q: %w", raw, err)
+	}
+	loopback := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"
+	secure := u.Scheme == "https" || (u.Scheme == "http" && loopback)
+	if u.Host == "" || !secure {
+		return "", fmt.Errorf("%q must be an https URL (http only for localhost)", raw)
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("%q must not contain credentials, query or fragment", raw)
+	}
+	return strings.TrimRight(u.String(), "/") + "/", nil
 }

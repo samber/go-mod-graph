@@ -13,8 +13,10 @@ import (
 
 	"github.com/samber/go-mod-graph/server/internal/bots"
 	"github.com/samber/go-mod-graph/server/internal/config"
+	"github.com/samber/go-mod-graph/server/internal/data"
 	"github.com/samber/go-mod-graph/server/internal/httpx"
 	"github.com/samber/go-mod-graph/server/internal/metrics"
+	"github.com/samber/go-mod-graph/server/internal/pages"
 	"github.com/samber/go-mod-graph/server/internal/proxy"
 	"github.com/samber/go-mod-graph/server/internal/spa"
 )
@@ -44,7 +46,15 @@ type Deps struct {
 	ProxyClient *http.Client
 	// Sample overrides log sampling (tests).
 	Sample func(bots.Class, int) bool
+	// DataSource overrides the data API (tests). Nil selects DATA_DIR, else DATA_BASE_URL.
+	DataSource data.Source
+	// Preload loads the global data in the background at startup so the first crawler hit is warm.
+	// Without it the data loads lazily on the first SSR request.
+	Preload bool
 }
+
+// preloadTimeout bounds the startup load; a failed one is retried lazily by the first request.
+const preloadTimeout = data.LoadTimeout
 
 // NewHandler builds the full HTTP handler: middleware around the route mux.
 func NewHandler(cfg config.Config, d Deps) (http.Handler, error) {
@@ -74,7 +84,28 @@ func NewHandler(cfg config.Config, d Deps) (http.Handler, error) {
 	}
 	m := metrics.New()
 
+	seo := m.SEO()
+	source := d.DataSource
+	switch {
+	case source != nil:
+	case cfg.DataDir != "":
+		logger.Warn("DATA_DIR is a development setting: reading a local crawler output directory", slog.String("dir", cfg.DataDir))
+		source = data.NewDirSource(cfg.DataDir, seo)
+	default:
+		source = data.NewHTTPSource(cfg.DataBaseURL, nil, seo)
+	}
+	store := data.NewStore(data.Options{Source: source, Logger: logger, Observer: seo})
+	pg, err := pages.New(pages.Options{Store: store, Logger: logger, Observer: seo, ReloadToken: cfg.ReloadToken})
+	if err != nil {
+		return nil, fmt.Errorf("build pages: %w", err)
+	}
+	spaHandler.NotFound = pg.NotFoundHandler()
+	if cfg.ReloadToken == "" {
+		logger.Warn("/internal/reload disabled: set RELOAD_TOKEN to enable it")
+	}
+
 	mux := http.NewServeMux()
+	pg.Register(mux)
 	mux.Handle("/proxy", httpx.Named(httpx.HandlerProxy, proxy.New(proxy.Options{
 		AllowOrigin: firstOrigin(cfg.TrustedOrigins), // first entry only: see proxy.setCORS
 		Client:      d.ProxyClient,
@@ -98,6 +129,16 @@ func NewHandler(cfg config.Config, d Deps) (http.Handler, error) {
 	// Catch-all: unhashed root files (favicon...) count as spa; every unknown path is renamed
 	// not_found by the static handler so scanner noise does not inflate the spa handler.
 	mux.Handle("/", httpx.Named(httpx.HandlerSPA, static))
+
+	if d.Preload {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), preloadTimeout)
+			defer cancel()
+			if _, err := store.Global(ctx); err != nil {
+				logger.Warn("preload failed: data loads on the first page request", slog.Any("error", err))
+			}
+		}()
+	}
 
 	instrument := httpx.Instrument(httpx.Config{
 		Classifier: classifier, Recorder: m, Logger: logger, Sample: d.Sample,

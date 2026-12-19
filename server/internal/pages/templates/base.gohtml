@@ -1,0 +1,46 @@
+{{define "base"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{.Head.Title}}</title>
+<meta name="description" content="{{.Head.Description}}">
+{{- if .Head.NoIndex}}
+<meta name="robots" content="noindex, follow">
+{{- end}}
+{{- if .Head.Canonical}}
+<link rel="canonical" href="{{.Head.Canonical}}">
+{{- end}}
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="{{.Head.ChromeCSS}}">
+<link rel="stylesheet" href="{{.Head.CSS}}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="{{.Head.SiteName}}">
+<meta property="og:title" content="{{.Head.Title}}">
+<meta property="og:description" content="{{.Head.Description}}">
+{{- if .Head.Canonical}}
+<meta property="og:url" content="{{.Head.Canonical}}">
+{{- end}}
+<meta property="og:image" content="{{.Head.OGImage}}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{.Head.Title}}">
+<meta name="twitter:description" content="{{.Head.Description}}">
+<meta name="twitter:image" content="{{.Head.OGImage}}">
+{{- if .Head.JSONLD}}
+<script type="application/ld+json">{{.Head.JSONLD}}</script>
+{{- end}}
+</head>
+<body>
+<a class="skip-link" href="#content">Skip to content</a>
+{{template "chrome-nav" .Head.Section}}
+<main id="content" class="wrap">
+{{template "content" .}}
+</main>
+{{template "chrome-footer"}}
+{{- if .Head.JS}}
+<script src="{{.Head.JS}}" defer></script>
+{{- end}}
+</body>
+</html>
+{{end}}
+{{define "crumbs"}}<nav class="breadcrumb" aria-label="Breadcrumb"><ol>{{range $i, $c := .}}<li>{{if last $i $}}<span aria-current="page">{{$c.Name}}</span>{{else}}<a href="{{$c.Href}}">{{$c.Name}}</a>{{end}}</li>{{end}}</ol></nav>{{end}}

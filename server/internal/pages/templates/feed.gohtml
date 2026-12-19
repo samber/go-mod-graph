@@ -1,0 +1,22 @@
+{{define "content"}}
+{{template "crumbs" .Crumbs}}
+<h1>{{.H1}}</h1>
+<p class="lede">{{.Lede}}{{if .AtomURL}} <a href="{{.AtomURL}}">Atom feed</a>.{{end}}</p>
+{{- if or .Prev .Next}}
+<nav class="pager" aria-label="Weeks">{{if .Prev}}<a rel="prev" href="{{.Prev.Href}}">Week {{.Prev.Text}}</a>{{else}}<span></span>{{end}}{{if .Next}}<a rel="next" href="{{.Next.Href}}">Week {{.Next.Text}}</a>{{end}}</nav>
+{{- end}}
+{{- if .Rows}}
+<div class="table-wrap"><table class="t-feed">
+<thead><tr><th scope="col">Module<th scope="col">Version<th scope="col">Released<th scope="col">Dependencies</thead>
+<tbody>
+{{range .Rows}}<tr><td>{{.Module}}<td><a href="{{.Href}}">{{.Version}}</a><td>{{.Date}}<td>{{.Total}}
+{{end}}</tbody>
+</table></div>
+{{- else}}
+<p>No release crawled yet.</p>
+{{- end}}
+{{- if .Weeks}}
+<h2 id="weeks">Browse by week</h2>
+<ul class="link-list">{{range .Weeks}}<li><a href="{{.Href}}">{{.Text}}</a>{{end}}</ul>
+{{- end}}
+{{end}}

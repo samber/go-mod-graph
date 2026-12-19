@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /proxy
+Disallow: /internal/
+
+Sitemap: https://go-mod-graph.samber.dev/sitemaps/index.xml

@@ -102,8 +102,8 @@ go-mod-graph/
 
 - **`src/components/Header.tsx`** - Header component:
   - Logo and title as clickable link (resets to home)
-  - GitHub repository link
-  - Settings toggle button
+  - Navbar markup is static in `index.html` (shared with the SSR pages): brand, links Interactive/Top/Recent, GitHub, theme toggle (bound by `useDarkMode`)
+  - Settings toggle button (portalled into `#nav-actions`)
 
 - **`src/components/SearchForm.tsx`** - Search form component:
   - Input with search icon

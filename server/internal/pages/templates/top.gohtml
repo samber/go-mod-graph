@@ -1,0 +1,21 @@
+{{define "content"}}
+{{template "crumbs" .Crumbs}}
+<h1>{{.H1}}</h1>
+<p class="lede">{{.Lede}}</p>
+{{- if .Seeds}}
+<h2 id="seeds">Ranked by dependents</h2>
+<div class="table-wrap"><table class="t-top">
+<thead><tr><th scope="col">#<th scope="col">Module<th scope="col">Latest<th scope="col">Used by<th scope="col">Versions</thead>
+<tbody>
+{{range .Seeds}}<tr><td>{{.Rank}}<td><a href="{{.Href}}">{{.Module}}</a><td>{{.Latest}}<td>{{.UsedBy}}<td>{{.Versions}}
+{{end}}</tbody>
+</table></div>
+{{- end}}
+<h2 id="all">All modules ({{.First}} to {{.Last}} of {{.Total}})</h2>
+<ul class="link-list">
+{{range .Modules}}<li><a href="{{.Href}}">{{.Module}}</a>
+{{end}}</ul>
+{{- if or .Prev .Next}}
+<nav class="pager" aria-label="Pages">{{if .Prev}}<a rel="prev" href="{{.Prev.Href}}">{{.Prev.Text}}</a>{{else}}<span></span>{{end}}{{if .Next}}<a rel="next" href="{{.Next.Href}}">{{.Next.Text}}</a>{{end}}</nav>
+{{- end}}
+{{end}}

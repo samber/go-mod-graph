@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import ReactFlow, {
   Background,
   Controls,
@@ -9,7 +9,7 @@ import type { EdgeMarker } from 'reactflow';
 import 'reactflow/dist/style.css';
 import { STORAGE_KEYS } from './services/types';
 import {
-  Header,
+  NavActions,
   SettingsPanel,
   SearchForm,
   CustomNode,
@@ -21,6 +21,8 @@ import {
 import { useModuleGraph } from './hooks';
 import { useModuleInput } from './hooks/useModuleInput';
 import { useDarkMode } from './hooks/useDarkMode';
+import { indexablePagePath } from './services/indexablePage';
+import { setHasGraph } from './services/chrome';
 import { usePostHog } from '@posthog/react';
 import './App.css';
 
@@ -32,7 +34,7 @@ const nodeTypes = {
 function App() {
   const posthog = usePostHog();
   // Dark mode hook
-  const { isDark, toggleDarkMode } = useDarkMode();
+  useDarkMode();
   // Settings state using localStorage hooks
   const [proxyUrl, setProxyUrl] = useState(() => {
     return localStorage.getItem(STORAGE_KEYS.PROXY_URL) || 'https://proxy.golang.org';
@@ -59,7 +61,6 @@ function App() {
     error,
     loadGraph,
     loadVersions,
-    clearGraph,
   } = useModuleGraph({ proxyUrl, includeWeights });
 
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
@@ -88,9 +89,8 @@ function App() {
     if (modParam) {
       const combinedInput = versionParam ? `${modParam}@${versionParam}` : modParam;
       setModuleInput(combinedInput);
-      if (versionParam) {
-        loadGraph(combinedInput, versionParam);
-      }
+      // "?mod=path" (the navbar search form of the server-rendered pages) loads the latest release.
+      loadGraph(combinedInput, versionParam);
     }
   }, [loadGraph, setModuleInput]); // Guarded by ref: runs once on mount
 
@@ -114,11 +114,10 @@ function App() {
     }
   }, [moduleInput, parseModuleInput, loadVersions]);
 
-  const handleHomeClick = useCallback(() => {
-    setModuleInput('');
-    clearGraph();
-    window.history.replaceState({}, '', window.location.pathname); // Clear URL params
-  }, [setModuleInput, clearGraph]);
+  // The static footer hides while a graph fills the page.
+  useEffect(() => {
+    setHasGraph(document.body, nodes.length > 0);
+  }, [nodes.length]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -160,6 +159,12 @@ function App() {
     }
   };
 
+  // Server-rendered page of the loaded module: the hub, or the version page when a release is selected.
+  const indexableUrl = useMemo(() => {
+    const { path, release } = parseModuleInput(moduleInput);
+    return path ? indexablePagePath(path, release) : undefined;
+  }, [moduleInput, parseModuleInput]);
+
   // Calculate total size from nodes
   const totalSize = useMemo(() => {
     return nodes.reduce((sum, node) => {
@@ -194,15 +199,12 @@ function App() {
 
   return (
     <div className="app">
-      {/* Header */}
-      <Header
+      {/* The theme toggle is static navbar markup bound by useDarkMode; settings portal into #nav-actions */}
+      <NavActions
         onSettingsToggle={() => {
           if (!showSettings) posthog?.capture('settings_opened');
           setShowSettings(!showSettings);
         }}
-        onHomeClick={handleHomeClick}
-        isDarkMode={isDark}
-        onDarkModeToggle={toggleDarkMode}
       />
 
       {/* Settings Panel */}
@@ -283,6 +285,7 @@ function App() {
               nodeCount={nodes.length}
               edgeCount={edges.length}
               totalSize={includeWeights ? totalSize : undefined}
+              pageUrl={indexableUrl}
             />
           </>
         )}
