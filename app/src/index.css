@@ -184,6 +184,23 @@ body {
   width: 100vw;
 }
 
+/* Static links to the server-rendered pages (see index.html): a small pill centred at the bottom,
+   clear of the graph stats (left) and the minimap (right). */
+.seo-links {
+  position: fixed;
+  bottom: var(--spacing-sm, 0.5rem);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  gap: var(--spacing-md, 1rem);
+  padding: 0.25rem 0.75rem;
+  font-size: var(--font-size-xs, 0.75rem);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+}
+
 /* ============================================
    UTILITY CLASSES
    ============================================ */

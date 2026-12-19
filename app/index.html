@@ -25,6 +25,11 @@
   </head>
   <body>
     <div id="root"></div>
+    <!-- Static links (no JS needed) so crawlers and users reach the server-rendered pages from the home. -->
+    <nav class="seo-links" aria-label="Browse">
+      <a href="/top/">Top Go modules</a>
+      <a href="/feed/">Recent releases</a>
+    </nav>
     <script type="module" src="/src/main.tsx"></script>
 
     <!-- Google tag (gtag.js) -->
