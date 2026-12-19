@@ -205,21 +205,22 @@ body.has-graph {
   color: var(--color-accent);
 }
 
-/* Scrollbar styling */
-::-webkit-scrollbar {
+/* Scrollbar styling for inner scroll areas only: styling the page scrollbar would force a
+   fixed-width bar and shift the layout against the server-rendered pages. */
+body *::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
-::-webkit-scrollbar-track {
+body *::-webkit-scrollbar-track {
   background: var(--color-bg-secondary);
 }
 
-::-webkit-scrollbar-thumb {
+body *::-webkit-scrollbar-thumb {
   background: var(--color-border);
   border-radius: var(--radius-full);
 }
 
-::-webkit-scrollbar-thumb:hover {
+body *::-webkit-scrollbar-thumb:hover {
   background: var(--color-text-tertiary);
 }
