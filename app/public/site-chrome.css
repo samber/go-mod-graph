@@ -1,0 +1,33 @@
+/* Shared navbar and footer: the single stylesheet of the site chrome.
+   Used by the SPA (app/index.html) and by every server-rendered page. Keep the markup of both in
+   sync: a Go test compares them. Self-contained: no variable of the SPA or SSR stylesheets. */
+:root{--chrome-bg:#292524;--chrome-fg:#fafaf9;--chrome-muted:#d6d3d1;--chrome-hover:#44403c;--chrome-field:#44403c;--chrome-line:#57534e;--chrome-accent:#00add8;--foot-bg:#f5f5f4;--foot-fg:#57534e;--foot-line:#d6d3d1;--foot-link:#1e40af}
+@media(prefers-color-scheme:dark){:root:not(.light){--foot-bg:#292524;--foot-fg:#a8a29e;--foot-line:#44403c;--foot-link:#93c5fd}}
+:root.dark{--foot-bg:#292524;--foot-fg:#a8a29e;--foot-line:#44403c;--foot-link:#93c5fd}
+
+.site-nav-bar{background:var(--chrome-bg);color:var(--chrome-fg);font-family:inherit;line-height:1.4;position:relative;z-index:200}
+.site-nav-inner{max-width:80rem;margin:0 auto;padding:.75rem 1.25rem;display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+.site-brand{display:flex;align-items:center;gap:.65rem;color:var(--chrome-fg);font-weight:700;font-size:1.15rem;letter-spacing:-.02em;text-decoration:none}
+.site-brand img{display:block;width:32px;height:32px}
+.site-search{flex:1 1 16rem;max-width:30rem;display:flex;gap:.4rem}
+.site-search input{flex:1;min-width:0;padding:.4rem .7rem;border:1px solid var(--chrome-line);border-radius:.375rem;background:var(--chrome-field);color:var(--chrome-fg);font:inherit;font-size:.9rem}
+.site-search input::placeholder{color:var(--chrome-muted);opacity:.8}
+.site-search button{padding:.4rem .9rem;border:0;border-radius:.375rem;background:var(--chrome-accent);color:#0c0a09;font:inherit;font-size:.9rem;font-weight:600;cursor:pointer}
+.site-search button:hover{filter:brightness(1.1)}
+.site-links{display:flex;gap:.25rem;margin-left:auto}
+.site-links a,.site-actions a,.site-actions button{display:flex;align-items:center;justify-content:center;padding:.4rem .6rem;border:0;border-radius:.375rem;background:none;color:var(--chrome-fg);font:inherit;font-size:.95rem;text-decoration:none;cursor:pointer}
+.site-links a:hover,.site-actions a:hover,.site-actions button:hover{background:var(--chrome-hover)}
+.site-actions,#nav-actions{display:flex;align-items:center;gap:.25rem}
+.site-nav-bar :focus-visible{outline:2px solid var(--chrome-accent);outline-offset:2px}
+/* On the SPA home the page body carries its own search form: show one search box only. */
+.page-home .site-search{display:none}
+
+.site-footer{background:var(--foot-bg);color:var(--foot-fg);border-top:1px solid var(--foot-line);font-family:inherit;font-size:.875rem;line-height:1.5}
+.site-footer-inner{max-width:80rem;margin:0 auto;padding:1rem 1.25rem}
+.site-footer p{margin:.35rem 0}
+.site-footer nav{display:flex;flex-wrap:wrap;gap:.25rem 1.25rem}
+.site-footer a{color:var(--foot-link);text-underline-offset:.15em}
+/* The SPA hides the footer while a graph fills the viewport. */
+.has-graph .site-footer{display:none}
+
+@media(max-width:640px){.site-search{order:5;flex-basis:100%;max-width:none}.site-brand{font-size:1rem}}

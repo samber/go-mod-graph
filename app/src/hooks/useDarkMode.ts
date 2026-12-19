@@ -17,11 +17,9 @@ export function useDarkMode() {
   useEffect(() => {
     // Update the document class
     const root = document.documentElement;
-    if (isDark) {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
+    // "light" tells the shared site-chrome.css to ignore prefers-color-scheme when the user chose light.
+    root.classList.toggle('dark', isDark);
+    root.classList.toggle('light', !isDark);
 
     // Persist to localStorage
     localStorage.setItem(STORAGE_KEY, String(isDark));

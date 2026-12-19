@@ -3,29 +3,34 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>github.com/Azure/example-sdk dependencies (v0.2.0): 1 direct, 1 total | Go Module Graph</title>
+<title>github.com/Azure/example-sdk dependencies (v0.2.0): 1 direct, 1 total | Go Module Dependency Graph</title>
 <meta name="description" content="github.com/Azure/example-sdk v0.2.0 depends on 1 module directly and 1 module in total (dependency depth 1). See the dependency graph, version history, advisories and badge.">
 <link rel="canonical" href="https://go-mod-graph.samber.dev/m/github.com/Azure/example-sdk/">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
-<link rel="stylesheet" href="/assets/site.dcd06a48.css">
+<link rel="stylesheet" href="/site-chrome.css">
+<link rel="stylesheet" href="/assets/site.ebf80157.css">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Go Module Graph">
-<meta property="og:title" content="github.com/Azure/example-sdk dependencies (v0.2.0): 1 direct, 1 total | Go Module Graph">
+<meta property="og:site_name" content="Go Module Dependency Graph">
+<meta property="og:title" content="github.com/Azure/example-sdk dependencies (v0.2.0): 1 direct, 1 total | Go Module Dependency Graph">
 <meta property="og:description" content="github.com/Azure/example-sdk v0.2.0 depends on 1 module directly and 1 module in total (dependency depth 1). See the dependency graph, version history, advisories and badge.">
 <meta property="og:url" content="https://go-mod-graph.samber.dev/m/github.com/Azure/example-sdk/">
 <meta property="og:image" content="https://go-mod-graph.samber.dev/overview.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="github.com/Azure/example-sdk dependencies (v0.2.0): 1 direct, 1 total | Go Module Graph">
+<meta name="twitter:title" content="github.com/Azure/example-sdk dependencies (v0.2.0): 1 direct, 1 total | Go Module Dependency Graph">
 <meta name="twitter:description" content="github.com/Azure/example-sdk v0.2.0 depends on 1 module directly and 1 module in total (dependency depth 1). See the dependency graph, version history, advisories and badge.">
 <meta name="twitter:image" content="https://go-mod-graph.samber.dev/overview.png">
 <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"SoftwareSourceCode","codeRepositoryUrl":"https://github.com/Azure/example-sdk","dateModified":"2026-02-17","description":"github.com/Azure/example-sdk v0.2.0 depends on 1 module directly and 1 module in total (dependency depth 1). See the dependency graph, version history, advisories and badge.","name":"github.com/Azure/example-sdk","programmingLanguage":"Go","url":"https://go-mod-graph.samber.dev/m/github.com/Azure/example-sdk/","version":"v0.2.0"},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://go-mod-graph.samber.dev/","name":"Home","position":1},{"@type":"ListItem","item":"https://go-mod-graph.samber.dev/m/github.com/Azure/example-sdk/","name":"github.com/Azure/example-sdk","position":2}]}]}</script>
 </head>
 <body>
 <a class="skip-link" href="#content">Skip to content</a>
-<header class="site-header"><div class="wrap">
-<a class="brand" href="/"><img src="/logo.svg" alt="" width="32" height="32">Go Module Graph</a>
-<nav class="site-nav" aria-label="Main"><a href="/top/">Top modules</a><a href="/feed/">Recent releases</a><a href="/">Interactive graph</a></nav>
-</div></header>
+<header class="site-nav-bar">
+<div class="site-nav-inner">
+<a class="site-brand" href="/"><img src="/logo.svg" alt="" width="32" height="32"><span>Go Module Dependency Graph</span></a>
+<form class="site-search" action="/" method="get" role="search"><input type="search" name="mod" placeholder="github.com/stretchr/testify" aria-label="Go module path" required><button type="submit">Analyze</button></form>
+<nav class="site-links" aria-label="Main"><a href="/top/" title="Top Go modules" aria-label="Top Go modules">Top</a><a href="/feed/" title="Recent releases" aria-label="Recent releases">Recent</a></nav>
+<div class="site-actions"><span id="nav-actions"></span><a class="site-github" href="https://github.com/samber/go-mod-graph" target="_blank" rel="noopener noreferrer" title="View on GitHub" aria-label="GitHub repository"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg></a></div>
+</div>
+</header>
 <main id="content" class="wrap">
 
 <nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><span aria-current="page">github.com/Azure/example-sdk</span></li></ol></nav>
@@ -38,7 +43,7 @@
 <div class="stat"><dt>Go directive</dt><dd>1.21</dd></div>
 <div class="stat"><dt>Released</dt><dd>2026-02-17<small>v0.2.0</small></dd></div>
 </dl>
-<p><a class="button" href="/?mod=github.com%2FAzure%2Fexample-sdk&amp;version=v0.2.0">Open interactive graph</a> <a href="https://pkg.go.dev/github.com/Azure/example-sdk" rel="noopener">pkg.go.dev</a></p>
+<p><a class="button" href="/?mod=github.com%2FAzure%2Fexample-sdk&amp;version=v0.2.0">Explore the graph</a> <a href="https://pkg.go.dev/github.com/Azure/example-sdk" rel="noopener">pkg.go.dev</a></p>
 
 <h2 id="graph">Dependency graph</h2>
 <p class="muted">All 2 modules are shown.</p>
@@ -82,9 +87,12 @@
 <p class="muted">The badge shows the total dependency count of the latest release and links back to this page.</p>
 
 </main>
-<footer class="site-footer"><div class="wrap">
-<p>Dependency graphs are computed from the go.mod files published on proxy.golang.org. Advisory data comes from <a href="https://osv.dev">OSV.dev</a>, the Go Vulnerability Database and the GitHub Advisory Database. Data licensed CC-BY-4.0.</p>
-<p><a href="/top/">Top modules</a> · <a href="/feed/">Recent releases</a> · <a href="/feed.xml">Atom feed</a> · <a href="/">Interactive graph</a> · <a href="https://github.com/samber/go-mod-graph">Source on GitHub</a></p>
-</div></footer>
+<footer class="site-footer">
+<div class="site-footer-inner">
+<nav aria-label="Footer"><a href="/top/">Top modules</a><a href="/feed/">Recent releases</a><a href="https://github.com/samber/go-mod-graph" rel="noopener">GitHub</a><a href="https://github.com/sponsors/samber" rel="noopener">Sponsor</a></nav>
+<p>Dependency graphs are computed from go.mod files published on proxy.golang.org. Data licensed <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">CC-BY 4.0</a>; advisories from <a href="https://osv.dev" rel="noopener">OSV.dev</a>, the Go Vulnerability Database and the GitHub Advisory Database.</p>
+<p>© Samuel Berthe. Open source under the MIT license.</p>
+</div>
+</footer>
 </body>
 </html>

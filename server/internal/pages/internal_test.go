@@ -96,10 +96,10 @@ func TestCompleteWeeksSkipOpenAndPartialWeeks(t *testing.T) {
 
 func TestTitleAndDescriptionStateFactsOnly(t *testing.T) {
 	title, desc := titleOf("example.com/m", "v1.2.3", true, data.Stats{Direct: 1, Total: 1, Depth: 1})
-	require.Equal(t, "example.com/m dependencies (v1.2.3): 1 direct, 1 total | Go Module Graph", title)
+	require.Equal(t, "example.com/m dependencies (v1.2.3): 1 direct, 1 total | Go Module Dependency Graph", title)
 	require.Contains(t, desc, "depends on 1 module directly and 1 module in total")
 	title, _ = titleOf("example.com/m", "v1.2.3", false, data.Stats{})
-	require.Equal(t, "example.com/m v1.2.3 dependencies: 0 direct, 0 total | Go Module Graph", title)
+	require.Equal(t, "example.com/m v1.2.3 dependencies: 0 direct, 0 total | Go Module Dependency Graph", title)
 }
 
 func TestAdvisoryURL(t *testing.T) {

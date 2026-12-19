@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import ReactFlow, {
   Background,
   Controls,
@@ -9,7 +9,7 @@ import type { EdgeMarker } from 'reactflow';
 import 'reactflow/dist/style.css';
 import { STORAGE_KEYS } from './services/types';
 import {
-  Header,
+  NavActions,
   SettingsPanel,
   SearchForm,
   CustomNode,
@@ -22,6 +22,7 @@ import { useModuleGraph } from './hooks';
 import { useModuleInput } from './hooks/useModuleInput';
 import { useDarkMode } from './hooks/useDarkMode';
 import { indexablePagePath } from './services/indexablePage';
+import { setHasGraph } from './services/chrome';
 import { usePostHog } from '@posthog/react';
 import './App.css';
 
@@ -60,7 +61,6 @@ function App() {
     error,
     loadGraph,
     loadVersions,
-    clearGraph,
   } = useModuleGraph({ proxyUrl, includeWeights });
 
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
@@ -89,9 +89,8 @@ function App() {
     if (modParam) {
       const combinedInput = versionParam ? `${modParam}@${versionParam}` : modParam;
       setModuleInput(combinedInput);
-      if (versionParam) {
-        loadGraph(combinedInput, versionParam);
-      }
+      // "?mod=path" (the navbar search form of the server-rendered pages) loads the latest release.
+      loadGraph(combinedInput, versionParam);
     }
   }, [loadGraph, setModuleInput]); // Guarded by ref: runs once on mount
 
@@ -115,11 +114,10 @@ function App() {
     }
   }, [moduleInput, parseModuleInput, loadVersions]);
 
-  const handleHomeClick = useCallback(() => {
-    setModuleInput('');
-    clearGraph();
-    window.history.replaceState({}, '', window.location.pathname); // Clear URL params
-  }, [setModuleInput, clearGraph]);
+  // The static footer hides while a graph fills the page.
+  useEffect(() => {
+    setHasGraph(document.body, nodes.length > 0);
+  }, [nodes.length]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -201,13 +199,12 @@ function App() {
 
   return (
     <div className="app">
-      {/* Header */}
-      <Header
+      {/* Theme and settings controls live in the static navbar (portal into #nav-actions) */}
+      <NavActions
         onSettingsToggle={() => {
           if (!showSettings) posthog?.capture('settings_opened');
           setShowSettings(!showSettings);
         }}
-        onHomeClick={handleHomeClick}
         isDarkMode={isDark}
         onDarkModeToggle={toggleDarkMode}
       />

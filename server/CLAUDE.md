@@ -59,6 +59,7 @@ Run all before saying done:
 
 ## SSR rules
 
+- Site chrome: navbar and footer markup lives twice, in `app/index.html` (static, SPA) and `internal/pages/templates/chrome.gohtml` (SSR). A test compares them: edit both. One stylesheet, `app/public/site-chrome.css`, served by the SPA handler (cached 1 h) and linked by both. The SPA mounts its theme/settings buttons into the empty `#nav-actions` slot.
 - Zero client JS. The only `<script>` is the JSON-LD data block. One `<h1>`, self canonical, `noindex, follow` when the version graph equals the previous release (`diff` empty, previous not null).
 - Title and description never carry advisory counts.
 - Output is deterministic: no clock, no map iteration. ETag = hash of the body.

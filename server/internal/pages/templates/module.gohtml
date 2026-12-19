@@ -23,7 +23,7 @@
 <div class="stat"><dt>Go directive</dt><dd>{{if .GoVersion}}{{.GoVersion}}{{else}}none{{end}}</dd></div>
 <div class="stat"><dt>Released</dt><dd>{{.Released}}<small>{{.Version}}</small></dd></div>
 </dl>
-<p><a class="button" href="{{.AppURL}}">Open interactive graph</a> <a href="{{.PkgGoDev}}" rel="noopener">pkg.go.dev</a></p>
+<p><a class="button" href="{{.AppURL}}">Explore the graph</a> <a href="{{.PkgGoDev}}" rel="noopener">pkg.go.dev</a></p>
 {{- if or .PrevRelease .NextRelease}}
 <nav class="pager" aria-label="Releases">{{if .PrevRelease}}<a rel="prev" href="{{.PrevRelease.Href}}">Previous release {{.PrevRelease.Text}}</a>{{else}}<span></span>{{end}}{{if .NextRelease}}<a rel="next" href="{{.NextRelease.Href}}">Next release {{.NextRelease.Text}}</a>{{end}}</nav>
 {{- end}}
@@ -47,7 +47,7 @@
 {{- if .IndirectCount}}
 <h2 id="all">Transitive dependencies ({{.IndirectCount}})</h2>
 <div class="table-wrap"><table class="t-deps">
-<caption>Modules pulled in indirectly by {{.Module}} {{.Version}}, closest first{{if .IndirectTruncated}}; the first {{len .IndirectRows}} are listed, open the interactive graph for the rest{{end}}</caption>
+<caption>Modules pulled in indirectly by {{.Module}} {{.Version}}, closest first{{if .IndirectTruncated}}; the first {{len .IndirectRows}} are listed, explore the graph for the rest{{end}}</caption>
 {{template "depshead"}}
 <tbody>
 {{template "deprows" .IndirectRows}}</tbody>

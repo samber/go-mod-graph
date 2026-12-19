@@ -12,6 +12,7 @@
 <link rel="canonical" href="{{.Head.Canonical}}">
 {{- end}}
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/site-chrome.css">
 <link rel="stylesheet" href="{{.Head.CSS}}">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="{{.Head.SiteName}}">
@@ -31,17 +32,11 @@
 </head>
 <body>
 <a class="skip-link" href="#content">Skip to content</a>
-<header class="site-header"><div class="wrap">
-<a class="brand" href="/"><img src="/logo.svg" alt="" width="32" height="32">{{.Head.SiteName}}</a>
-<nav class="site-nav" aria-label="Main"><a href="/top/">Top modules</a><a href="/feed/">Recent releases</a><a href="/">Interactive graph</a></nav>
-</div></header>
+{{template "chrome-nav"}}
 <main id="content" class="wrap">
 {{template "content" .}}
 </main>
-<footer class="site-footer"><div class="wrap">
-<p>Dependency graphs are computed from the go.mod files published on proxy.golang.org. Advisory data comes from <a href="https://osv.dev">OSV.dev</a>, the Go Vulnerability Database and the GitHub Advisory Database. Data licensed CC-BY-4.0.</p>
-<p><a href="/top/">Top modules</a> · <a href="/feed/">Recent releases</a> · <a href="/feed.xml">Atom feed</a> · <a href="/">Interactive graph</a> · <a href="https://github.com/samber/go-mod-graph">Source on GitHub</a></p>
-</div></footer>
+{{template "chrome-footer"}}
 </body>
 </html>
 {{end}}

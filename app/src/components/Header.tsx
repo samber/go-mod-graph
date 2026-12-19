@@ -1,66 +1,35 @@
-// Header component
+// SPA-only controls of the navbar. The navbar itself is static markup in index.html; these
+// buttons are portalled into its #nav-actions slot.
 
-import { Settings, Github, Moon, Sun } from 'lucide-react';
-import { GoModGraphLogo } from './Logo';
+import { createPortal } from 'react-dom';
+import { Settings, Moon, Sun } from 'lucide-react';
+import { findNavActions } from '../services/chrome';
 
-type HeaderProps = {
+type NavActionsProps = {
   onSettingsToggle: () => void;
-  onHomeClick?: () => void;
   isDarkMode?: boolean;
   onDarkModeToggle?: () => void;
 };
 
-export const Header = ({ onSettingsToggle, onHomeClick, isDarkMode, onDarkModeToggle }: HeaderProps) => {
-  const handleLogoClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    e.preventDefault();
-    if (onHomeClick) {
-      onHomeClick();
-    }
-  };
-
-  return (
-    <header className="header">
-      <div className="flex-row-between max-w" style={{ width: '100%' }}>
-        <a
-          href="/"
-          className="header-logo-button"
-          onClick={handleLogoClick}
-          title="Go to home"
+export const NavActions = ({ onSettingsToggle, isDarkMode, onDarkModeToggle }: NavActionsProps) => {
+  const slot = findNavActions(document);
+  if (!slot) return null;
+  return createPortal(
+    <>
+      {onDarkModeToggle && (
+        <button
+          onClick={onDarkModeToggle}
+          title={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+          aria-label={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+          type="button"
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <GoModGraphLogo />
-            <h1>Go Module Dependency Graph</h1>
-          </div>
-        </a>
-        <div className="flex-row">
-          {onDarkModeToggle && (
-            <button
-              onClick={onDarkModeToggle}
-              title={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-              type="button"
-              className="header-dark-mode-toggle"
-            >
-              {isDarkMode ? <Sun size={20} /> : <Moon size={20} />}
-            </button>
-          )}
-          <button
-            onClick={onSettingsToggle}
-            title="Settings"
-            type="button"
-          >
-            <Settings size={20} />
-          </button>
-          <a
-            href="https://github.com/samber/go-mod-graph"
-            target="_blank"
-            rel="noopener noreferrer"
-            title="View on GitHub"
-            className="header-github-link"
-          >
-            <Github size={20} />
-          </a>
-        </div>
-      </div>
-    </header>
+          {isDarkMode ? <Sun size={20} /> : <Moon size={20} />}
+        </button>
+      )}
+      <button onClick={onSettingsToggle} title="Settings" aria-label="Settings" type="button">
+        <Settings size={20} />
+      </button>
+    </>,
+    slot,
   );
 };

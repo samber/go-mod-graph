@@ -30,7 +30,7 @@ import (
 
 const (
 	// SiteName brands titles, the Atom feed and Open Graph tags.
-	SiteName = "Go Module Graph"
+	SiteName = "Go Module Dependency Graph"
 	// DefaultSiteURL is the public origin used for canonical URLs, sitemaps and feeds.
 	DefaultSiteURL = "https://go-mod-graph.samber.dev"
 
@@ -54,7 +54,7 @@ const (
 	retryAfterSeconds = 30
 
 	// contentSecurityPolicy: the pages load one same-origin stylesheet and same-origin images, no script.
-	contentSecurityPolicy = "default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	contentSecurityPolicy = "default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 	// svgSecurityPolicy locks a standalone SVG (badge): it may not load or run anything.
 	svgSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 
@@ -158,7 +158,7 @@ func New(o Options) (*Handlers, error) {
 	h.templates = map[string]*template.Template{}
 	for _, name := range []string{"module", "compare", "top", "feed", "notfound"} {
 		t, err := template.New(name).Funcs(template.FuncMap{"wbr": wbr, "last": func(i int, c []crumb) bool { return i == len(c)-1 }}).
-			ParseFS(templateFS, "templates/base.gohtml", "templates/"+name+".gohtml")
+			ParseFS(templateFS, "templates/base.gohtml", "templates/chrome.gohtml", "templates/"+name+".gohtml")
 		if err != nil {
 			return nil, fmt.Errorf("parse template %s: %w", name, err)
 		}

@@ -367,7 +367,7 @@ func TestGlobalDataUnavailableIs503(t *testing.T) {
 func TestVersionPageContent(t *testing.T) {
 	body := newEnv(t, "").get(versionLo).Body.String()
 
-	require.Equal(t, "github.com/samber/lo v1.1.0 dependencies: 2 direct, 6 total | Go Module Graph", match1(t, titleRE, body))
+	require.Equal(t, "github.com/samber/lo v1.1.0 dependencies: 2 direct, 6 total | Go Module Dependency Graph", match1(t, titleRE, body))
 	require.Contains(t, body, "<h1>github.com/samber/lo v1.1.0 dependencies</h1>")
 	require.Contains(t, body, "has 2 direct dependencies and 6 in total, maximum depth 3, Go 1.21. Released 2026-02-10.")
 	require.Contains(t, body, `href="/?mod=github.com%2Fsamber%2Flo&amp;version=v1.1.0"`)
@@ -421,7 +421,7 @@ func TestOldVersionPageNoticesAndNavigation(t *testing.T) {
 
 func TestHubContent(t *testing.T) {
 	body := newEnv(t, "").get(hubLo).Body.String()
-	require.Equal(t, "github.com/samber/lo dependencies (v1.1.0): 2 direct, 6 total | Go Module Graph", match1(t, titleRE, body))
+	require.Equal(t, "github.com/samber/lo dependencies (v1.1.0): 2 direct, 6 total | Go Module Dependency Graph", match1(t, titleRE, body))
 	require.Contains(t, body, "<h1>github.com/samber/lo dependencies</h1>")
 	require.Contains(t, body, "<h2 id=\"versions\">Version history</h2>")
 	require.Contains(t, body, `<a href="/m/github.com/samber/lo/@v1.0.0/">v1.0.0</a>`)
@@ -492,7 +492,7 @@ func TestMarkupIsEscaped(t *testing.T) {
 
 func TestComparePage(t *testing.T) {
 	body := newEnv(t, "").get(comparePath).Body.String()
-	require.Equal(t, "github.com/samber/lo vs github.com/Azure/example-sdk: dependencies compared | Go Module Graph", match1(t, titleRE, body))
+	require.Equal(t, "github.com/samber/lo vs github.com/Azure/example-sdk: dependencies compared | Go Module Dependency Graph", match1(t, titleRE, body))
 	require.Contains(t, body, "<h1>github.com/samber/lo vs github.com/Azure/example-sdk</h1>")
 	require.Contains(t, body, "<h2 id=\"shared\">Shared dependencies (1)</h2>")
 	require.Contains(t, body, `<a href="/m/example.com/dep-only/">example.com/dep-only</a><td>v1.0.0<td>v1.0.0`)
@@ -736,6 +736,50 @@ func TestVersionCellsDoNotWrapAndModulesBreakAtSlashes(t *testing.T) {
 	css := string(newEnv(t, "").pages.CSSForTest())
 	require.Contains(t, css, ".t-adv td:nth-child(3),.t-adv td:nth-child(4)")
 	require.Contains(t, css, "white-space:nowrap")
+}
+
+// chromeBlock extracts the element that starts with open and ends with closeTag, whitespace-normalised.
+func chromeBlock(t *testing.T, doc, open, closeTag string) string {
+	t.Helper()
+	i := strings.Index(doc, open)
+	require.GreaterOrEqual(t, i, 0, "missing %s", open)
+	j := strings.Index(doc[i:], closeTag)
+	require.GreaterOrEqual(t, j, 0, "missing %s", closeTag)
+	block := doc[i : i+j+len(closeTag)]
+	block = regexp.MustCompile(`>\s+<`).ReplaceAllString(block, "><")
+	return strings.TrimSpace(regexp.MustCompile(`\s+`).ReplaceAllString(block, " "))
+}
+
+// The SPA shell and the server-rendered pages must show the same navbar and footer.
+func TestNavbarAndFooterMatchTheStaticSPAMarkup(t *testing.T) {
+	shell, err := os.ReadFile(filepath.Join("..", "..", "..", "app", "index.html"))
+	require.NoError(t, err)
+	page := newEnv(t, "").get(hubLo).Body.String()
+	for _, c := range []struct{ name, open, closeTag string }{
+		{"navbar", `<header class="site-nav-bar">`, `</header>`},
+		{"footer", `<footer class="site-footer">`, `</footer>`},
+	} {
+		require.Equal(t, chromeBlock(t, string(shell), c.open, c.closeTag), chromeBlock(t, page, c.open, c.closeTag), c.name)
+	}
+}
+
+func TestNavbarContent(t *testing.T) {
+	body := newEnv(t, "").get(hubLo).Body.String()
+	nav := chromeBlock(t, body, `<header class="site-nav-bar">`, `</header>`)
+	require.Contains(t, nav, `<span>Go Module Dependency Graph</span>`)
+	require.Contains(t, nav, `<form class="site-search" action="/" method="get" role="search"><input type="search" name="mod"`)
+	require.Contains(t, nav, `aria-label="Top Go modules">Top</a>`)
+	require.Contains(t, nav, `aria-label="Recent releases">Recent</a>`)
+	require.Less(t, strings.Index(nav, `>Top</a>`), strings.Index(nav, `>Recent</a>`))
+	require.Contains(t, nav, `href="https://github.com/samber/go-mod-graph"`)
+	require.Contains(t, nav, `<span id="nav-actions"></span>`, "empty slot for the SPA controls")
+	require.NotContains(t, body, "Interactive graph")
+	require.Contains(t, body, `<link rel="stylesheet" href="/site-chrome.css">`)
+	foot := chromeBlock(t, body, `<footer class="site-footer">`, `</footer>`)
+	for _, want := range []string{`>Top modules</a>`, `>Recent releases</a>`, `>GitHub</a>`, `>Sponsor</a>`, "CC-BY 4.0", "OSV.dev"} {
+		require.Contains(t, foot, want)
+	}
+	require.Contains(t, newEnv(t, "").get(hubLo).Header().Get("Content-Security-Policy"), "form-action 'self'", "the search form must be allowed to submit")
 }
 
 func TestEveryGoldenPageIsUnderTheHTMLBudget(t *testing.T) {

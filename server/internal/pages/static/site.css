@@ -9,13 +9,7 @@ a:hover{color:var(--accent-hover)}
 .skip-link{position:absolute;left:-999px}
 .skip-link:focus{left:1rem;top:1rem;z-index:10;padding:.5rem 1rem;background:var(--bg)}
 .wrap{max-width:64rem;margin:0 auto;padding:0 1rem}
-.site-header{border-bottom:1px solid var(--border);background:var(--bg2)}
-.site-header .wrap{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;padding-top:.75rem;padding-bottom:.75rem}
-.brand{display:flex;align-items:center;gap:.6rem;font-weight:700;color:var(--text);text-decoration:none}
-.site-nav{display:flex;gap:1.25rem;font-size:.95rem}
-.site-footer{margin-top:3rem;padding:1.5rem 0;border-top:1px solid var(--border);color:var(--text3);font-size:.9rem}
-.site-footer p{margin:.25rem 0}
-main{padding-top:1.5rem}
+main{padding-top:1.5rem;padding-bottom:3rem}
 h1{font-size:clamp(1.5rem,4vw,2.1rem);line-height:1.25;margin:.25rem 0 .5rem;overflow-wrap:anywhere}
 h2{font-size:1.35rem;margin:2.25rem 0 .75rem;padding-top:.5rem;border-top:1px solid var(--border)}
 h3{font-size:1.1rem;margin:1.5rem 0 .5rem}
