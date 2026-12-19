@@ -1,40 +1,61 @@
 # crawler
 
-- Go CLI. Weekly. Fetches go.mod/.info from GOPROXY, runs MVS, queries OSV, writes `../data/`.
-- Append-only: never rewrites an existing `go.mod`, `info.json`, `graph.json`. Only `@osv.json` is rewritten each run.
-- Own Go module: `github.com/samber/go-mod-graph/crawler`. Deps: `golang.org/x/mod`, testify (tests only).
+- Purpose: weekly Go CLI. Fetches go.mod/.info from GOPROXY, runs unpruned MVS, queries OSV, publishes the v1 data API.
+- Output: Backblaze B2 (S3 API) data bucket + private raw-cache bucket. Never git: `data/` is gone from the repo.
+- Own Go module: `github.com/samber/go-mod-graph/crawler`. Deps: `golang.org/x/mod`, `aws-sdk-go-v2` (S3), testify (tests only).
+- Schema: binding contract in `docs/specs/data-schema-v1.md` (paths, key order, sorting, gzip, sha256 metadata). Spec: `docs/specs/programmatic-seo-ssr.md`.
 
 ## Commands
 
-- Crawl: `cd crawler && go run . -data ../data`
-- Flags: `-data` (required), `-seeds` (default `<data>/seeds.txt`), `-proxy`, `-osv`, `-concurrency` (8), `-max-new-graphs` (0 = unlimited), `-skip-osv`.
-- Exit non-zero on setup error, cancellation, or OSV failure. Per-module fetch errors are logged, not fatal.
+- Crawl to a local dir: `cd crawler && go run . -seeds seeds.txt -out /tmp/out` (writes `<out>/data` and `<out>/raw`).
+- Crawl to B2: set the env vars below, then `go run . -seeds seeds.txt`.
+- No `-out` and no B2 variable: local `./out` (git-ignored).
+- Flags: `-seeds` (default `seeds.txt`), `-out`, `-concurrency` (8), `-max-new-versions` (0 = unlimited), `-skip-osv`, `-proxy`, `-osv`, `-site-url`.
+- Exit non-zero on setup error, cancellation, storage failure, or incomplete OSV/retraction refresh. Per-version fetch errors are logged, not fatal.
 - Seeds from deps.dev: `scripts/top-seeds.sql` (BigQuery, run manually, never in CI).
+- Update golden files after an intended output change: `go test -run TestGoldenFiles -update`, then review the diff.
+
+## Environment (B2)
+
+- `B2_S3_ENDPOINT`: S3 endpoint host or URL (`s3.<region>.backblazeb2.com`). Region derived from it.
+- `B2_S3_REGION`: optional, for non-B2 endpoints.
+- `B2_KEY_ID`, `B2_APP_KEY`: write key. Never logged; redacted from S3 error messages.
+- `B2_DATA_BUCKET`, `B2_RAW_BUCKET`: bucket names. Never hardcoded, never logged.
+- All five set: S3. None set: local. Partial: error listing variable names only.
 
 ## Gates
 
 Run all before commit:
 
-- `cd crawler && gofmt -l .` (must print nothing)
+- `cd crawler && test -z "$(gofmt -l .)"`
 - `go vet ./...`
-- `go test -race -count=1 ./...` (no network: fake proxy and OSV via `httptest`)
+- `go test -race -count=1 ./...` (no network: fake proxy, fake OSV, in-process fake S3, all `httptest`)
 - `golangci-lint run ./...`
 
-## Data contract
+## Behavior
 
-- Binding: shared by `site/` and CI, change only with all owners. Layout under `data/`:
-  - `seeds.txt`, `compare.txt`: inputs.
-  - `<mod>/@v/<ver>/go.mod`, `info.json`: raw proxy bytes, immutable, for roots and their deps.
-  - `<mod>/@v/<ver>/graph.json`: `{"v":1,"go","nodes":[[path,ver]],"edges":[[from,to]],"errors":[[path,ver,reason]]}`, roots only, `nodes[0]` is root.
-  - `<mod>/@osv.json`: `{"fetched","vulns":{id:{summary,aliases,fixed}},"versions":{ver:[id]}}`, mutable.
-- Roots: all stable versions from `/@v/list` (no pre-release, no pseudo-version, `+incompatible` allowed). Empty list: stable `/@latest` only.
-- Paths use `module.EscapePath` / `EscapeVersion`. `@v` and `@osv.json` mirror GOPROXY.
-- `graph.json` is written last: its presence means the root version is done.
-- A transient fetch error (5xx, timeout, 429 after retries) writes no `graph.json`; next run retries. A permanent one (404, 410, malformed go.mod) goes into `errors`.
-- `@osv.json` lists only versions with vulns in `versions`. A module with none gets empty maps.
-- OSV Go versions have no `v` prefix: the client strips it, `fixed` is re-prefixed.
-- OSV lists one advisory as `GO-*` and `GHSA-*` (mutual aliases). Per module, ids sharing an id or alias form one group; the smallest `GO-*` id is kept, else the smallest id. Withdrawn records are dropped.
-- A crash may leave a stray `.tmp-*` file in `data/`. The crawler deletes them at startup (logged). Never commit them.
+- New versions only: a version whose per-version file exists (HEAD) is never recomputed or rewritten.
+- Immutable objects (per-version files): upload only if absent. Mutable (index, advisories, retractions, feed, sitemaps, stats): upload only if `sha256` metadata differs.
+- Every data object: gzip, `Content-Encoding: gzip`, `sha256` metadata of the plain bytes. Gzip is deterministic.
+- Raw cache (`<esc-module>/@v/<esc-version>.mod|.info`): raw bucket first, proxy.golang.org on miss, never overwritten.
+- Roots: stable versions from `/@v/list` (no pre-release, no pseudo-version, `+incompatible` allowed). Empty list: stable `/@latest` only.
+- Diff: previous release of the same semver major, latest by proxy publish time strictly before this one. A transient `.info` failure aborts the version (no wrong diff frozen); retried next run.
+- A transient fetch error (5xx, timeout, 429 after retries) writes no per-version file. A permanent one (404, 410, malformed go.mod) goes into `errors`.
+- Layout: ranks = depth, max depth 2, max 40 per rank, `truncated` when anything is dropped. Nodes unreachable through selected edges (their requirer lost the selection) get depth = deepest + 1.
+- Advisories: OSV queried per (module, version) of every node; GO-/GHSA- alias groups deduped globally (smallest `GO-` id, else smallest); withdrawn dropped. `last_affected` ranges become unfixed (`""`), since the schema has no inclusive bound.
+- Retractions: `retract` of the `@latest` go.mod of every node module. A transient failure keeps the old file and fails the run.
+- OSV/retraction failure never deletes or truncates the published file; the run fails after publishing everything else.
+- `same_as_previous` = has a previous release and empty diff. Those versions are left out of sitemaps.
+- A crash may leave a stray `.tmp-*` file in a local store. The crawler deletes them at startup (logged).
+- Scaling limit: each run reads back every stored per-version file of the seeds (index, used_by, OSV pairs). Fine for thousands of versions; add a summary store before 100k+.
+
+## S3 client choice
+
+- Chosen: `aws-sdk-go-v2/service/s3`. Compared with `minio-go/v7` and `aws-sdk-go` v1.
+- aws-sdk-go v1: archived, end of life since 2025-07. Rejected.
+- minio-go v7 (v7.4.1): active, simple API, but pulls 20 modules and a 9.5 MB binary for this use (measured with a one-call program), and its default checksum/trailer behavior on B2 could not be verified offline.
+- aws-sdk-go-v2 (s3 v1.119): pushed daily, 12 modules and 8.1 MB for the same program, official client, B2 docs name AWS SDKs among supported tools. Pitfall: since 2025 it adds CRC trailer checksums that B2 may reject: the store sets `RequestChecksumCalculation` and `ResponseChecksumValidation` to `WhenRequired`.
+- Not tested against real B2 (no credentials in dev): first CI run is the integration test.
 
 ## MVS v1 limitations
 
@@ -42,9 +63,13 @@ Run all before commit:
 - Root `replace` and `exclude` ignored. Non-root ones ignored, as Go does.
 - Requirements on the root module path are ignored (root version fixed); edges to the root are kept.
 - Requirements with invalid semver are dropped.
-- Missing dep `info.json` (404) is logged, not recorded.
+- Missing dep `.info` (404) is logged, not recorded.
 
 ## Layout
 
-- `main.go` flags. `crawl.go` orchestration, seeds, OSV refresh. `mvs.go` resolver. `fetcher.go` disk-backed memoized go.mod source.
-- `proxy.go` GOPROXY client. `osv.go` OSV client. `httpx.go` retry/backoff. `store.go` immutable and atomic writes. `dedupe.go` OSV alias dedupe.
+- `main.go` flags, env, store selection. `crawl.go` orchestration. `mvs.go` resolver. `fetcher.go` raw-cache-backed go.mod/.info source.
+- `storage.go` Store interface, keys, `Publisher` (gzip, sha256, skip rules). `store_local.go`, `store_s3.go` implementations.
+- `schema.go` wire types (field order = key order). `build.go` per-version/index/feed assembly. `layout.go` depth, layout, previous release, diff.
+- `advisories.go`, `dedupe.go`, `osv.go` OSV. `retractions.go`. `sitemaps.go`. `stats.go` counters and crawl stats file.
+- `proxy.go` GOPROXY client. `httpx.go` retry/backoff.
+- Tests: `fakes3_test.go` in-process S3, `golden_test.go` + `testdata/golden/` byte-exact files and determinism.

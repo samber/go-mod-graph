@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"sort"
 	"strings"
@@ -16,46 +17,72 @@ import (
 	"time"
 
 	"golang.org/x/mod/module"
+	"golang.org/x/mod/semver"
+)
+
+const (
+	fileGoMod = "go.mod"
+	// ratioPrecision rounds the cache hit ratio to 4 decimals so stats files stay readable.
+	ratioPrecision = 10000.0
 )
 
 // Config is the crawler configuration (CLI flags).
 type Config struct {
-	DataDir      string
-	SeedsFile    string
-	Concurrency  int
-	MaxNewGraphs int // 0 = unlimited
-	SkipOSV      bool
+	SeedsFile      string
+	Concurrency    int
+	MaxNewVersions int // 0 = unlimited
+	SkipOSV        bool
+	SiteURL        string // base URL of the SSR pages, for sitemaps
 }
 
-// Stats counts what a run did. Immutable* counters prove the append-only contract.
+// Stats counts what a run did.
 type Stats struct {
-	Seeds            int
-	RootVersions     int
-	GraphsExisting   int
-	GraphsWritten    atomic.Int64
-	GraphsFailed     atomic.Int64
-	SeedsFailed      atomic.Int64
-	ImmutableWritten int64
-	OSVModules       int
-	OSVWritten       int64
-	OSVFailed        int
-	TempsCleaned     int
+	Seeds             int
+	SeedsFailed       atomic.Int64
+	RootVersions      int
+	VersionsExisting  int
+	VersionsWritten   atomic.Int64
+	VersionsFailed    atomic.Int64
+	TempsCleaned      int
+	FilesUploaded     int64
+	FilesSkippedSame  int64
+	FilesSkippedExist int64
+	BytesUploaded     int64
+	AdvisoriesRaw     int
+	AdvisoriesDeduped int
 }
 
 // Crawler wires the pieces of one crawl.
 type Crawler struct {
-	cfg     Config
-	store   *Store
-	proxy   *Proxy
-	fetcher *Fetcher
-	osv     *OSV
-	now     func() time.Time
+	cfg       Config
+	dataStore Store
+	rawStore  Store
+	data      *Publisher
+	proxy     *Proxy
+	fetcher   *Fetcher
+	osv       *OSV
+	now       func() time.Time
+	metrics   *Metrics
+
+	graphs    group[pair, *resolved]
+	times     group[pair, []timedVersion] // key: module, semver major
+	summaries group[pair, *VersionSummary]
+
+	failMu   sync.Mutex
+	failures []error
 }
 
-// NewCrawler builds a crawler. now is injected so OSV timestamps are testable.
-func NewCrawler(cfg Config, proxy *Proxy, osv *OSV, now func() time.Time) *Crawler {
-	store := NewStore(cfg.DataDir)
-	return &Crawler{cfg: cfg, store: store, proxy: proxy, fetcher: NewFetcher(proxy, store, cfg.Concurrency), osv: osv, now: now}
+// NewCrawler builds a crawler writing the data API to data and the raw cache to raw.
+// now is injected so timestamps are testable.
+func NewCrawler(cfg Config, data, raw Store, proxy *Proxy, osv *OSV, now func() time.Time) *Crawler {
+	if cfg.SiteURL == "" {
+		cfg.SiteURL = defaultSiteURL
+	}
+	m := &Metrics{}
+	return &Crawler{
+		cfg: cfg, dataStore: data, rawStore: raw, data: NewPublisher(data), proxy: proxy,
+		fetcher: NewFetcher(proxy, raw, cfg.Concurrency, m), osv: osv, now: now, metrics: m,
+	}
 }
 
 // LoadSeeds reads one module path per line; '#' starts a comment; duplicates are dropped.
@@ -84,11 +111,39 @@ func LoadSeeds(path string) ([]string, error) {
 	return seeds, sc.Err()
 }
 
-type rootTask struct{ mod, version string }
+// seedState is one seed and its stable versions, ascending.
+type seedState struct {
+	mod      string
+	versions []string
+}
 
-// Run crawls all seeds then refreshes OSV data. Per-module failures are logged and
-// skipped; the returned error is non-nil only for setup failures, cancellation or OSV failure.
+type versionTask struct {
+	seed    int
+	version string
+}
+
+// resolved is the MVS result of one root version, with what the data file needs.
+type resolved struct {
+	graph *Graph
+	nodes []Node
+	root  *GoMod // nil when the root go.mod is permanently unavailable
+	time  time.Time
+}
+
+// fail records a non-fatal-for-the-loop error; Run returns all of them at the end.
+func (c *Crawler) fail(err error) {
+	c.metrics.Errors.Add(1)
+	slog.Error("crawl step failed", "err", err)
+	c.failMu.Lock()
+	c.failures = append(c.failures, err)
+	c.failMu.Unlock()
+}
+
+// Run crawls all seeds and publishes the data API. Per-version fetch failures are
+// logged and retried next run; the returned error is non-nil for setup failures,
+// cancellation, storage failures, or an incomplete OSV / retraction refresh.
 func (c *Crawler) Run(ctx context.Context) (*Stats, error) {
+	started := c.now()
 	st := &Stats{}
 	seeds, err := LoadSeeds(c.cfg.SeedsFile)
 	if err != nil {
@@ -97,63 +152,101 @@ func (c *Crawler) Run(ctx context.Context) (*Stats, error) {
 	st.Seeds = len(seeds)
 	slog.Info("seeds loaded", "count", len(seeds))
 
-	cleaned, err := c.store.CleanTemps()
-	if err != nil {
-		return st, fmt.Errorf("clean stale temp files: %w", err)
+	for _, s := range []Store{c.dataStore, c.rawStore} {
+		if tc, ok := s.(tempCleaner); ok {
+			n, err := tc.CleanTemps()
+			if err != nil {
+				return st, fmt.Errorf("clean stale temp files: %w", err)
+			}
+			st.TempsCleaned += n
+		}
 	}
-	st.TempsCleaned = cleaned
-	if cleaned > 0 {
-		slog.Warn("removed stale temp files left by an interrupted run", "count", cleaned)
+	if st.TempsCleaned > 0 {
+		slog.Warn("removed stale temp files left by an interrupted run", "count", st.TempsCleaned)
 	}
 
-	tasks := c.listRoots(ctx, seeds, st)
+	states := c.listRoots(ctx, seeds, st)
+	var tasks []versionTask
+	for i, s := range states {
+		for _, v := range s.versions {
+			tasks = append(tasks, versionTask{i, v})
+		}
+	}
 	st.RootVersions = len(tasks)
 
-	var pending []rootTask
+	existing, err := c.findExisting(ctx, states, tasks)
+	if err != nil {
+		return st, err
+	}
+	var pending []versionTask
 	for _, t := range tasks {
-		file, err := c.store.VersionFile(t.mod, t.version, fileGraph)
-		if err != nil {
-			return st, err
+		if existing[pair{states[t.seed].mod, t.version}] {
+			st.VersionsExisting++
+		} else {
+			pending = append(pending, t)
 		}
-		ok, err := Exists(file)
-		if err != nil {
-			return st, err
-		}
-		if ok {
-			st.GraphsExisting++
-			continue
-		}
-		pending = append(pending, t)
 	}
-	if c.cfg.MaxNewGraphs > 0 && len(pending) > c.cfg.MaxNewGraphs {
-		pending = pending[:c.cfg.MaxNewGraphs]
+	if c.cfg.MaxNewVersions > 0 && len(pending) > c.cfg.MaxNewVersions {
+		pending = pending[:c.cfg.MaxNewVersions]
 	}
-	slog.Info("root versions", "total", len(tasks), "existing", st.GraphsExisting, "to_build", len(pending))
+	slog.Info("root versions", "total", len(tasks), "existing", st.VersionsExisting, "to_build", len(pending))
 
-	forEach(ctx, c.cfg.Concurrency, pending, func(t rootTask) {
-		if err := c.buildGraph(ctx, t); err != nil {
-			st.GraphsFailed.Add(1)
-			slog.Error("graph skipped", "module", t.mod, "version", t.version, "err", err)
+	forEach(ctx, c.cfg.Concurrency, pending, func(t versionTask) {
+		s := states[t.seed]
+		if err := c.buildVersion(ctx, s, t.version, existing); err != nil {
+			st.VersionsFailed.Add(1)
+			slog.Error("version skipped", "module", s.mod, "version", t.version, "err", err)
 			return
 		}
-		st.GraphsWritten.Add(1)
+		st.VersionsWritten.Add(1)
 	})
 	if err := ctx.Err(); err != nil {
 		return st, err
 	}
-	st.ImmutableWritten = c.store.immutableWritten.Load()
 
-	if !c.cfg.SkipOSV {
-		if err := c.refreshOSV(ctx, seeds, st); err != nil {
-			return st, err
+	crawled := c.loadSummaries(ctx, states, tasks)
+	if err := ctx.Err(); err != nil {
+		return st, err
+	}
+	c.publishIndexes(ctx, states, crawled)
+
+	var all []VersionSummary
+	for _, vs := range crawled {
+		all = append(all, vs...)
+	}
+	nodeVersions := map[string]map[string]bool{}
+	for _, v := range all {
+		for _, n := range v.Nodes {
+			if nodeVersions[n.Path] == nil {
+				nodeVersions[n.Path] = map[string]bool{}
+			}
+			nodeVersions[n.Path][n.Version] = true
 		}
+	}
+
+	c.publishRetractions(ctx, nodeVersions)
+	if !c.cfg.SkipOSV {
+		c.publishAdvisories(ctx, nodeVersions, st)
+	}
+	c.publishFeedAndSitemaps(ctx, states, crawled, all)
+	if err := ctx.Err(); err != nil {
+		return st, err
+	}
+	c.publishCrawlStats(ctx, st, started)
+
+	st.FilesUploaded = c.data.uploaded.Load()
+	st.FilesSkippedSame = c.data.skippedSame.Load()
+	st.FilesSkippedExist = c.data.skippedExisting.Load()
+	st.BytesUploaded = c.data.bytesUploaded.Load()
+	if len(c.failures) > 0 {
+		return st, errors.Join(c.failures...)
 	}
 	return st, nil
 }
 
-// listRoots returns every stable (module, version) of the seeds, seed order then ascending version.
-func (c *Crawler) listRoots(ctx context.Context, seeds []string, st *Stats) []rootTask {
-	perSeed := make([][]rootTask, len(seeds))
+// listRoots lists the stable versions of every seed; failed seeds are logged and dropped.
+func (c *Crawler) listRoots(ctx context.Context, seeds []string, st *Stats) []seedState {
+	perSeed := make([]*seedState, len(seeds))
 	idx := make([]int, len(seeds))
 	for i := range idx {
 		idx[i] = i
@@ -165,15 +258,15 @@ func (c *Crawler) listRoots(ctx context.Context, seeds []string, st *Stats) []ro
 			slog.Error("seed skipped", "module", seeds[i], "err", err)
 			return
 		}
-		for _, v := range versions {
-			perSeed[i] = append(perSeed[i], rootTask{seeds[i], v})
-		}
+		perSeed[i] = &seedState{mod: seeds[i], versions: versions}
 	})
-	var all []rootTask
-	for _, ts := range perSeed {
-		all = append(all, ts...)
+	var out []seedState
+	for _, s := range perSeed {
+		if s != nil && len(s.versions) > 0 {
+			out = append(out, *s)
+		}
 	}
-	return all
+	return out
 }
 
 // rootVersions lists stable releases; falls back to @latest only when the list is empty.
@@ -200,201 +293,367 @@ func (c *Crawler) rootVersions(ctx context.Context, mod string) ([]string, error
 	return []string{latest}, nil
 }
 
-// buildGraph resolves one root version and writes graph.json last, so its
-// presence means the version is fully crawled. Any non-permanent error aborts
-// before graph.json is written, so a transient failure is retried next run.
-func (c *Crawler) buildGraph(ctx context.Context, t rootTask) error {
-	if err := c.fetcher.EnsureInfo(ctx, t.mod, t.version); err != nil {
-		return err
+// findExisting HEADs the per-version file of every task: a version with a file is never recomputed.
+func (c *Crawler) findExisting(ctx context.Context, states []seedState, tasks []versionTask) (map[pair]bool, error) {
+	found := make([]bool, len(tasks))
+	errs := make([]error, len(tasks))
+	idx := make([]int, len(tasks))
+	for i := range idx {
+		idx[i] = i
 	}
-	g, err := Resolve(ctx, c.fetcher, t.mod, t.version)
-	if err != nil {
-		return err
-	}
-	failed := map[pair]bool{}
-	for _, e := range g.Errors {
-		failed[pair{e[0], e[1]}] = true
-	}
-	for _, n := range g.Nodes {
-		if failed[pair{n[0], n[1]}] {
-			continue
-		}
-		if err := c.fetcher.EnsureInfo(ctx, n[0], n[1]); err != nil {
-			if isPermanent(err) {
-				slog.Warn("info unavailable", "module", n[0], "version", n[1], "err", err)
-				continue
-			}
-			return err
-		}
-	}
-	data, err := json.Marshal(g)
-	if err != nil {
-		return err
-	}
-	file, err := c.store.VersionFile(t.mod, t.version, fileGraph)
-	if err != nil {
-		return err
-	}
-	if _, err := c.store.WriteImmutable(file, data); err != nil {
-		return err
-	}
-	slog.Info("graph written", "module", t.mod, "version", t.version, "nodes", len(g.Nodes), "errors", len(g.Errors))
-	return nil
-}
-
-// refreshOSV rewrites @osv.json for every module appearing in a seed graph.
-// Nothing is written when the batch query fails, so stale data survives an outage.
-func (c *Crawler) refreshOSV(ctx context.Context, seeds []string, st *Stats) error {
-	byModule, err := c.collectNodes(seeds)
-	if err != nil {
-		return err
-	}
-	mods := make([]string, 0, len(byModule))
-	for m := range byModule {
-		mods = append(mods, m)
-	}
-	sort.Strings(mods)
-	var pairs []pair
-	for _, m := range mods {
-		for _, v := range byModule[m] {
-			pairs = append(pairs, pair{m, v})
-		}
-	}
-	st.OSVModules = len(mods)
-	slog.Info("osv query", "modules", len(mods), "versions", len(pairs))
-
-	ids, err := c.osv.QueryBatch(ctx, pairs)
-	if err != nil {
-		return err
-	}
-	uniq := map[string]bool{}
-	for _, l := range ids {
-		for _, id := range l {
-			uniq[id] = true
-		}
-	}
-	vulns := c.fetchVulns(ctx, uniq)
-
-	fetched := c.now()
-	docs := map[string]*OSVDoc{}
-	broken := map[string]bool{}
-	for _, m := range mods {
-		docs[m] = newOSVDoc(fetched)
-	}
-	// Aliased pairs (GO-* and GHSA-* for one advisory) collapse per module, so the
-	// canonical id must be chosen over all versions of the module at once.
-	moduleIDs := map[string][]string{}
-	for i, p := range pairs {
-		moduleIDs[p.path] = append(moduleIDs[p.path], ids[i]...)
-	}
-	canon := make(map[string]map[string]string, len(moduleIDs))
-	for m, list := range moduleIDs {
-		canon[m] = canonicalIDs(list, vulns)
-	}
-	for i, p := range pairs {
-		kept := dedupeSorted(ids[i], canon[p.path])
-		if len(kept) == 0 {
-			continue
-		}
-		doc := docs[p.path]
-		doc.Versions[p.version] = kept
-		for _, id := range kept {
-			v, ok := vulns[id]
-			if !ok {
-				broken[p.path] = true
-				continue
-			}
-			aliases := v.Aliases
-			if aliases == nil {
-				aliases = []string{}
-			}
-			doc.Vulns[id] = OSVVuln{Summary: v.Summary, Aliases: aliases, Fixed: v.fixedFor(p.path)}
-		}
-	}
-	for _, m := range mods {
-		if broken[m] {
-			st.OSVFailed++
-			slog.Error("osv file skipped: vulnerability detail unavailable", "module", m)
-			continue
-		}
-		data, err := json.Marshal(docs[m])
+	forEach(ctx, c.cfg.Concurrency, idx, func(i int) {
+		s := states[tasks[i].seed]
+		key, err := versionKey(s.mod, tasks[i].version)
 		if err != nil {
-			return err
-		}
-		file, err := c.store.OSVFile(m)
-		if err != nil {
-			return err
-		}
-		if err := c.store.WriteMutable(file, data); err != nil {
-			return err
-		}
-	}
-	st.OSVWritten = c.store.mutableWritten.Load()
-	if st.OSVFailed > 0 {
-		return fmt.Errorf("osv: %d modules not refreshed", st.OSVFailed)
-	}
-	return nil
-}
-
-// fetchVulns downloads each vulnerability once; failures are logged and absent from the result.
-func (c *Crawler) fetchVulns(ctx context.Context, ids map[string]bool) map[string]*osvVuln {
-	list := make([]string, 0, len(ids))
-	for id := range ids {
-		list = append(list, id)
-	}
-	sort.Strings(list)
-	var mu sync.Mutex
-	out := map[string]*osvVuln{}
-	forEach(ctx, c.cfg.Concurrency, list, func(id string) {
-		v, err := c.osv.Vuln(ctx, id)
-		if err != nil {
-			slog.Error("osv vuln unavailable", "id", id, "err", err)
+			errs[i] = err
 			return
 		}
-		mu.Lock()
-		out[id] = v
-		mu.Unlock()
+		found[i], errs[i] = c.data.Exists(ctx, key)
 	})
-	return out
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	out := map[pair]bool{}
+	for i, ok := range found {
+		if ok {
+			out[pair{states[tasks[i].seed].mod, tasks[i].version}] = true
+		}
+	}
+	return out, nil
 }
 
-// collectNodes gathers, per module, the sorted distinct versions in all seed graphs on disk.
-func (c *Crawler) collectNodes(seeds []string) (map[string][]string, error) {
-	set := map[string]map[string]bool{}
-	for _, seed := range seeds {
-		versions, err := c.store.GraphVersions(seed)
+// graphOf resolves (memoized) one root version: MVS, dependency infos, root go.mod.
+func (c *Crawler) graphOf(ctx context.Context, mod, version string) (*resolved, error) {
+	return c.graphs.do(pair{mod, version}, func() (*resolved, error) {
+		info, err := c.fetcher.Info(ctx, mod, version)
 		if err != nil {
 			return nil, err
 		}
-		for _, v := range versions {
-			file, err := c.store.VersionFile(seed, v, fileGraph)
-			if err != nil {
-				return nil, err
+		published, err := time.Parse(time.RFC3339, info.Time)
+		if err != nil {
+			return nil, fmt.Errorf("%s@%s: %w: info time %q: %v", mod, version, ErrMalformed, info.Time, err)
+		}
+		begin := time.Now()
+		g, err := Resolve(ctx, c.fetcher, mod, version)
+		if err != nil {
+			return nil, err
+		}
+		c.metrics.ObserveMVS(time.Since(begin))
+
+		failed := map[pair]bool{}
+		for _, e := range g.Errors {
+			failed[pair{e[0], e[1]}] = true
+		}
+		for _, n := range g.Nodes {
+			if failed[pair{n[0], n[1]}] {
+				continue
 			}
-			data, err := os.ReadFile(file)
-			if err != nil {
-				return nil, err
-			}
-			var g Graph
-			if err := json.Unmarshal(data, &g); err != nil {
-				return nil, fmt.Errorf("%s: %w", file, err)
-			}
-			for _, n := range g.Nodes {
-				if set[n[0]] == nil {
-					set[n[0]] = map[string]bool{}
+			if _, err := c.fetcher.Info(ctx, n[0], n[1]); err != nil {
+				if isPermanent(err) {
+					slog.Warn("info unavailable", "module", n[0], "version", n[1], "err", err)
+					continue
 				}
-				set[n[0]][n[1]] = true
+				return nil, err
 			}
 		}
-	}
-	out := make(map[string][]string, len(set))
-	for m, vs := range set {
-		for v := range vs {
-			out[m] = append(out[m], v)
+		root, err := c.fetcher.GoMod(ctx, mod, version)
+		if err != nil {
+			if !isPermanent(err) {
+				return nil, err
+			}
+			root = nil
 		}
-		sort.Strings(out[m])
+		return &resolved{graph: g, nodes: withDepths(g), root: root, time: published}, nil
+	})
+}
+
+// timesOf returns the publish time of every listed version of mod (memoized). A version
+// whose .info is permanently missing is skipped; any other failure aborts, because a
+// wrong "previous release" would be frozen into an immutable file.
+func (c *Crawler) timesOf(ctx context.Context, mod, major string, listed []string) ([]timedVersion, error) {
+	return c.times.do(pair{mod, major}, func() ([]timedVersion, error) {
+		// Only the same major can be a previous release: other majors cannot block this one.
+		var versions []string
+		for _, v := range listed {
+			if semver.Major(v) == major {
+				versions = append(versions, v)
+			}
+		}
+		out := make([]timedVersion, len(versions))
+		ok := make([]bool, len(versions))
+		errs := make([]error, len(versions))
+		idx := make([]int, len(versions))
+		for i := range idx {
+			idx[i] = i
+		}
+		forEach(ctx, c.cfg.Concurrency, idx, func(i int) {
+			info, err := c.fetcher.Info(ctx, mod, versions[i])
+			if err == nil {
+				var t time.Time
+				if t, err = time.Parse(time.RFC3339, info.Time); err == nil {
+					out[i], ok[i] = timedVersion{versions[i], t.UTC().Format(timeLayout)}, true
+					return
+				}
+				err = fmt.Errorf("%s@%s: %w: info time %q", mod, versions[i], ErrMalformed, info.Time)
+			}
+			if isPermanent(err) {
+				slog.Warn("version has no usable publish time, ignored for diffs", "module", mod, "version", versions[i], "err", err)
+				return
+			}
+			errs[i] = err
+		})
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err := errors.Join(errs...); err != nil {
+			return nil, err
+		}
+		var res []timedVersion
+		for i := range out {
+			if ok[i] {
+				res = append(res, out[i])
+			}
+		}
+		return res, nil
+	})
+}
+
+// readSummary loads a stored per-version file; ErrNotExist when the version was never written.
+func (c *Crawler) readSummary(ctx context.Context, mod, version string) (*VersionSummary, error) {
+	return c.summaries.do(pair{mod, version}, func() (*VersionSummary, error) {
+		key, err := versionKey(mod, version)
+		if err != nil {
+			return nil, err
+		}
+		data, err := c.data.Get(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		var s VersionSummary
+		if err := json.Unmarshal(data, &s); err != nil {
+			return nil, fmt.Errorf("%s: %w: %v", key, ErrMalformed, err)
+		}
+		return &s, nil
+	})
+}
+
+// nodesOf returns the nodes of a previous release: the stored file when it exists, else a fresh resolution.
+func (c *Crawler) nodesOf(ctx context.Context, mod, version string, existing map[pair]bool) ([]Node, error) {
+	if existing[pair{mod, version}] {
+		s, err := c.readSummary(ctx, mod, version)
+		if err != nil {
+			return nil, err
+		}
+		return s.Nodes, nil
 	}
-	return out, nil
+	r, err := c.graphOf(ctx, mod, version)
+	if err != nil {
+		return nil, fmt.Errorf("previous release %s@%s: %w", mod, version, err)
+	}
+	return r.nodes, nil
+}
+
+// buildVersion computes and uploads one per-version file. A transient error aborts
+// before the upload, so the version is retried by the next run.
+func (c *Crawler) buildVersion(ctx context.Context, s seedState, version string, existing map[pair]bool) error {
+	res, err := c.graphOf(ctx, s.mod, version)
+	if err != nil {
+		return err
+	}
+	times, err := c.timesOf(ctx, s.mod, semver.Major(version), s.versions)
+	if err != nil {
+		return err
+	}
+	diff := computeDiff("", nil, nil)
+	if prev, ok := pickPrevious(timedVersion{version, res.time.UTC().Format(timeLayout)}, times); ok {
+		prevNodes, err := c.nodesOf(ctx, s.mod, prev.Version, existing)
+		if err != nil {
+			return err
+		}
+		diff = computeDiff(prev.Version, prevNodes, res.nodes)
+	}
+	doc := buildVersionDoc(s.mod, version, res.time, res.graph, res.root, diff)
+	data, err := marshalCompact(doc)
+	if err != nil {
+		return err
+	}
+	key, err := versionKey(s.mod, version)
+	if err != nil {
+		return err
+	}
+	if _, err := c.data.PutImmutable(ctx, key, data, mediaJSON); err != nil {
+		return err
+	}
+	slog.Info("version written", "module", s.mod, "version", version, "nodes", len(doc.Nodes), "errors", len(doc.Errors))
+	return nil
+}
+
+// loadSummaries reads the stored file of every listed version; versions never written are skipped.
+// The result is indexed like states, versions ascending. A seed with a read failure is
+// recorded in failures and left out, so no index is built from partial data.
+func (c *Crawler) loadSummaries(ctx context.Context, states []seedState, tasks []versionTask) map[int][]VersionSummary {
+	type result struct {
+		s   *VersionSummary
+		err error
+	}
+	results := make([]result, len(tasks))
+	idx := make([]int, len(tasks))
+	for i := range idx {
+		idx[i] = i
+	}
+	forEach(ctx, c.cfg.Concurrency, idx, func(i int) {
+		s := states[tasks[i].seed]
+		sum, err := c.readSummary(ctx, s.mod, tasks[i].version)
+		results[i] = result{sum, err}
+	})
+	out := map[int][]VersionSummary{}
+	broken := map[int]bool{}
+	for i, r := range results {
+		seed := tasks[i].seed
+		switch {
+		case r.err == nil && r.s != nil:
+			out[seed] = append(out[seed], *r.s)
+		case r.err == nil, errors.Is(r.err, ErrNotExist):
+			// Never written (failed or beyond -max-new-versions): not crawled.
+		case ctx.Err() != nil:
+			return out
+		default:
+			broken[seed] = true
+			c.fail(fmt.Errorf("read %s@%s: %w", states[seed].mod, tasks[i].version, r.err))
+		}
+	}
+	for seed := range broken {
+		delete(out, seed)
+	}
+	return out
+}
+
+// publishIndexes writes @index.json of every seed with crawled versions.
+func (c *Crawler) publishIndexes(ctx context.Context, states []seedState, crawled map[int][]VersionSummary) {
+	latest := map[string]VersionSummary{}
+	for seed, vs := range crawled {
+		best := vs[0]
+		for _, v := range vs[1:] {
+			if higher(v.Version, best.Version) {
+				best = v
+			}
+		}
+		latest[states[seed].mod] = best
+	}
+	usedBy := buildUsedBy(latest)
+	for seed, vs := range crawled {
+		mod := states[seed].mod
+		doc := buildIndex(mod, vs, usedBy[mod])
+		c.putMutableDoc(ctx, indexKey, mod, doc)
+	}
+}
+
+func (c *Crawler) putMutableDoc(ctx context.Context, keyFn func(string) (string, error), arg string, doc any) {
+	key, err := keyFn(arg)
+	if err != nil {
+		c.fail(err)
+		return
+	}
+	c.putMutableKey(ctx, key, doc)
+}
+
+func (c *Crawler) putMutableKey(ctx context.Context, key string, doc any) {
+	data, err := marshalCompact(doc)
+	if err != nil {
+		c.fail(fmt.Errorf("encode %s: %w", key, err))
+		return
+	}
+	if _, err := c.data.PutMutable(ctx, key, data, mediaJSON); err != nil && ctx.Err() == nil {
+		c.fail(err)
+	}
+}
+
+func sortedModules(nodeVersions map[string]map[string]bool) []string {
+	mods := make([]string, 0, len(nodeVersions))
+	for m := range nodeVersions {
+		mods = append(mods, m)
+	}
+	sort.Strings(mods)
+	return mods
+}
+
+func (c *Crawler) publishRetractions(ctx context.Context, nodeVersions map[string]map[string]bool) {
+	byModule, err := c.collectRetractions(ctx, sortedModules(nodeVersions))
+	if err != nil {
+		if ctx.Err() == nil {
+			c.fail(fmt.Errorf("retractions not refreshed: %w", err))
+		}
+		return
+	}
+	c.putMutableKey(ctx, dataPrefix+"retractions.json", buildRetractions(byModule))
+}
+
+func (c *Crawler) publishAdvisories(ctx context.Context, nodeVersions map[string]map[string]bool, st *Stats) {
+	byModule := map[string][]string{}
+	for m, vs := range nodeVersions {
+		for v := range vs {
+			byModule[m] = append(byModule[m], v)
+		}
+		sort.Strings(byModule[m])
+	}
+	res, err := c.buildAdvisories(ctx, byModule)
+	if err != nil {
+		if ctx.Err() == nil {
+			c.fail(err)
+		}
+		return
+	}
+	st.AdvisoriesRaw, st.AdvisoriesDeduped = res.Raw, res.Deduped
+	c.putMutableKey(ctx, dataPrefix+"advisories.json", res.Doc)
+}
+
+func (c *Crawler) publishFeedAndSitemaps(ctx context.Context, states []seedState, crawled map[int][]VersionSummary, all []VersionSummary) {
+	c.putMutableKey(ctx, dataPrefix+"feed.json", buildFeed(c.now(), all))
+
+	var hubs []hubEntry
+	for seed, vs := range crawled {
+		best := vs[0]
+		for _, v := range vs[1:] {
+			if higher(v.Version, best.Version) {
+				best = v
+			}
+		}
+		hubs = append(hubs, hubEntry{Module: states[seed].mod, Time: best.Time})
+	}
+	files, err := buildSitemaps(c.cfg.SiteURL, c.now(), hubs, all)
+	if err != nil {
+		c.fail(err)
+		return
+	}
+	for _, f := range files {
+		if _, err := c.data.PutMutable(ctx, sitemapKeyPrefix+f.Name, f.Data, mediaXML); err != nil && ctx.Err() == nil {
+			c.fail(err)
+		}
+	}
+}
+
+func (c *Crawler) publishCrawlStats(ctx context.Context, st *Stats, started time.Time) {
+	m := c.metrics
+	hits, misses := m.RawHits.Load(), m.RawMisses.Load()
+	ratio := 0.0
+	if hits+misses > 0 {
+		ratio = math.Round(float64(hits)/float64(hits+misses)*ratioPrecision) / ratioPrecision
+	}
+	now := c.now()
+	doc := CrawlStatsDoc{
+		Envelope: newEnvelope(), Generated: now.UTC().Format(timeLayout),
+		Seeds: st.Seeds, SeedsFailed: st.SeedsFailed.Load(), NewVersions: st.VersionsWritten.Load(), VersionsFailed: st.VersionsFailed.Load(),
+		MVSMsP50: m.mvsPercentile(percentileP50), MVSMsP95: m.mvsPercentile(percentileP95),
+		ProxyFetches: c.proxy.Fetches.Load(), RawCacheHitRatio: ratio,
+		AdvisoriesRaw: st.AdvisoriesRaw, AdvisoriesDeduped: st.AdvisoriesDeduped,
+		BytesUploaded: c.data.bytesUploaded.Load(), FilesUploaded: c.data.uploaded.Load(),
+		FilesSkippedSame: c.data.skippedSame.Load(), FilesSkippedExists: c.data.skippedExisting.Load(),
+		Errors: m.Errors.Load(), DurationMs: now.Sub(started).Milliseconds(),
+	}
+	c.putMutableKey(ctx, statsKeyPrefix+isoWeekLabel(now)+".json", doc)
 }
 
 // forEach runs fn over items with at most n goroutines; stops launching once ctx is done.

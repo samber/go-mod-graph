@@ -71,20 +71,3 @@ func canonicalIDs(ids []string, vulns map[string]*osvVuln) map[string]string {
 	}
 	return out
 }
-
-// dedupeSorted maps ids through canon, dropping ids absent from it (withdrawn)
-// and duplicates, and returns them sorted.
-func dedupeSorted(ids []string, canon map[string]string) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, id := range ids {
-		c, ok := canon[id]
-		if !ok || seen[c] {
-			continue
-		}
-		seen[c] = true
-		out = append(out, c)
-	}
-	sort.Strings(out)
-	return out
-}

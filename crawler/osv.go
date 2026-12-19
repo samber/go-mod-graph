@@ -7,7 +7,8 @@ import (
 	"net/url"
 	"sort"
 	"strings"
-	"time"
+
+	"golang.org/x/mod/semver"
 )
 
 const (
@@ -19,6 +20,11 @@ const (
 	// OSV ecosystem name for Go modules.
 	osvEcosystemGo = "Go"
 	jsonMediaType  = "application/json"
+	// OSV range types that carry Go module versions.
+	osvRangeSemver    = "SEMVER"
+	osvRangeEcosystem = "ECOSYSTEM"
+	// osvZeroVersion is OSV's "from the first release" introduced marker.
+	osvZeroVersion = "0"
 )
 
 // OSV is an api.osv.dev client.
@@ -120,18 +126,25 @@ func (o *OSV) queryChunk(ctx context.Context, pairs []pair, out [][]string) erro
 	return nil
 }
 
+// osvEvent is one event of an OSV range; exactly one field is set.
+type osvEvent struct {
+	Introduced   string `json:"introduced"`
+	Fixed        string `json:"fixed"`
+	LastAffected string `json:"last_affected"`
+}
+
 // osvVuln is the subset of an OSV record this crawler stores.
 type osvVuln struct {
 	ID        string   `json:"id"`
 	Summary   string   `json:"summary"`
 	Aliases   []string `json:"aliases"`
+	Published string   `json:"published"`
 	Withdrawn string   `json:"withdrawn"`
 	Affected  []struct {
 		Package osvPackage `json:"package"`
 		Ranges  []struct {
-			Events []struct {
-				Fixed string `json:"fixed"`
-			} `json:"events"`
+			Type   string     `json:"type"`
+			Events []osvEvent `json:"events"`
 		} `json:"ranges"`
 	} `json:"affected"`
 }
@@ -166,23 +179,70 @@ func (v *osvVuln) fixedFor(mod string) string {
 	return ""
 }
 
-// OSVVuln and OSVDoc are the @osv.json document.
-type OSVVuln struct {
-	Summary string   `json:"summary"`
-	Aliases []string `json:"aliases"`
-	Fixed   string   `json:"fixed"`
-}
-
-type OSVDoc struct {
-	Fetched  string              `json:"fetched"`
-	Vulns    map[string]OSVVuln  `json:"vulns"`
-	Versions map[string][]string `json:"versions"`
-}
-
-func newOSVDoc(fetched time.Time) *OSVDoc {
-	return &OSVDoc{
-		Fetched:  fetched.UTC().Format(time.RFC3339),
-		Vulns:    map[string]OSVVuln{},
-		Versions: map[string][]string{},
+// versionRanges converts OSV events into [introduced, fixed] semver ranges, "v"-prefixed.
+// "introduced: 0" becomes v0.0.0. A range with no fixed event, or closed by
+// last_affected (an inclusive bound the schema cannot express), ends with "" = unfixed.
+func versionRanges(events []osvEvent) [][2]string {
+	var out [][2]string
+	open, intro := false, ""
+	closeRange := func(fixed string) {
+		out = append(out, [2]string{semverV(intro), semverV(fixed)})
+		open = false
 	}
+	for _, e := range events {
+		switch {
+		case e.Introduced != "":
+			if open {
+				closeRange("")
+			}
+			open, intro = true, e.Introduced
+		case e.Fixed != "" && open:
+			closeRange(e.Fixed)
+		case e.LastAffected != "" && open:
+			closeRange("")
+		}
+	}
+	if open {
+		closeRange("")
+	}
+	return out
+}
+
+func semverV(v string) string {
+	if v == "" {
+		return ""
+	}
+	if v == osvZeroVersion {
+		return "v0.0.0"
+	}
+	return "v" + strings.TrimPrefix(v, "v")
+}
+
+// rangesFor returns the sorted, distinct affected ranges the record lists for Go module mod.
+func (v *osvVuln) rangesFor(mod string) [][2]string {
+	var out [][2]string
+	seen := map[[2]string]bool{}
+	for _, a := range v.Affected {
+		if a.Package.Name != mod || a.Package.Ecosystem != osvEcosystemGo {
+			continue
+		}
+		for _, r := range a.Ranges {
+			if r.Type != osvRangeSemver && r.Type != osvRangeEcosystem {
+				continue
+			}
+			for _, rg := range versionRanges(r.Events) {
+				if !seen[rg] {
+					seen[rg] = true
+					out = append(out, rg)
+				}
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if c := semver.Compare(out[i][0], out[j][0]); c != 0 {
+			return c < 0
+		}
+		return out[i][1] < out[j][1]
+	})
+	return out
 }

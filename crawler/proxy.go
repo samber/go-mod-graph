@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
 
 	"golang.org/x/mod/module"
 	"golang.org/x/mod/semver"
@@ -14,6 +15,8 @@ import (
 type Proxy struct {
 	base string
 	http *httpClient
+	// Fetches counts logical requests (retries excluded), for the crawl stats.
+	Fetches atomic.Int64
 }
 
 // NewProxy returns a client for the GOPROXY at base (no trailing slash needed).
@@ -26,6 +29,7 @@ func (p *Proxy) get(ctx context.Context, mod, suffix string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("escape module path: %w", err)
 	}
+	p.Fetches.Add(1)
 	return p.http.do(ctx, "GET", p.base+"/"+esc+suffix, nil, "")
 }
 

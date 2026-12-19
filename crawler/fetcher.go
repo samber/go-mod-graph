@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"sync"
 
 	"golang.org/x/mod/modfile"
@@ -13,10 +11,17 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// GoMod is the part of a go.mod that MVS needs.
+// RetractLine is one retract directive: an inclusive version interval and its rationale.
+type RetractLine struct {
+	Low, High, Rationale string
+}
+
+// GoMod is the part of a go.mod that MVS and the data files need.
 type GoMod struct {
 	GoVersion string
 	Requires  []module.Version
+	Indirect  map[module.Version]bool // requirements marked "// indirect"
+	Retracts  []RetractLine
 }
 
 // ModSource yields the requirements of a module version.
@@ -53,20 +58,22 @@ func (g *group[K, V]) do(k K, fn func() (V, error)) (V, error) {
 	return f.val, f.err
 }
 
-// Fetcher serves go.mod/info files from the store, downloading and persisting
-// missing ones. Results (including errors) are memoized for the run, so a
-// module version shared by many roots is fetched once.
+// Fetcher serves go.mod/.info files from the raw cache store, downloading and
+// persisting missing ones. Results (including errors) are memoized for the run,
+// so a module version shared by many roots is fetched once. Raw files are never overwritten.
 type Fetcher struct {
-	proxy *Proxy
-	store *Store
-	sem   chan struct{} // bounds concurrent proxy requests
-	mods  group[pair, *GoMod]
-	infos group[pair, struct{}]
+	proxy   *Proxy
+	raw     Store
+	sem     chan struct{} // bounds concurrent proxy requests
+	metrics *Metrics
+	mods    group[pair, *GoMod]
+	infos   group[pair, proxyInfo]
+	latests group[string, string]
 }
 
 // NewFetcher bounds proxy concurrency to concurrency requests.
-func NewFetcher(proxy *Proxy, store *Store, concurrency int) *Fetcher {
-	return &Fetcher{proxy: proxy, store: store, sem: make(chan struct{}, max(concurrency, 1))}
+func NewFetcher(proxy *Proxy, raw Store, concurrency int, m *Metrics) *Fetcher {
+	return &Fetcher{proxy: proxy, raw: raw, sem: make(chan struct{}, max(concurrency, 1)), metrics: m}
 }
 
 func (f *Fetcher) acquire(ctx context.Context) error {
@@ -80,64 +87,87 @@ func (f *Fetcher) acquire(ctx context.Context) error {
 
 func (f *Fetcher) release() { <-f.sem }
 
-// GoMod returns the parsed go.mod of path@version, writing the raw file if absent.
+// cached returns the raw file for key, fetching it with get and storing it on a miss.
+func (f *Fetcher) cached(ctx context.Context, key string, get func() ([]byte, error)) ([]byte, error) {
+	data, err := f.raw.Get(ctx, key)
+	if err == nil {
+		f.metrics.RawHits.Add(1)
+		return data, nil
+	}
+	if !errors.Is(err, ErrNotExist) {
+		return nil, err
+	}
+	f.metrics.RawMisses.Add(1)
+	if err := f.acquire(ctx); err != nil {
+		return nil, err
+	}
+	data, err = get()
+	f.release()
+	if err != nil {
+		return nil, err
+	}
+	// The miss was just observed and the memoized fetch runs once per key: no overwrite possible.
+	if err := f.raw.Put(ctx, key, data, PutOptions{}); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+// GoMod returns the parsed go.mod of path@version, caching the raw file.
 func (f *Fetcher) GoMod(ctx context.Context, path, version string) (*GoMod, error) {
 	return f.mods.do(pair{path, version}, func() (*GoMod, error) {
-		file, err := f.store.VersionFile(path, version, fileGoMod)
+		key, err := rawKey(path, version, ".mod")
 		if err != nil {
 			return nil, err
 		}
-		data, err := os.ReadFile(file)
-		if errors.Is(err, fs.ErrNotExist) {
-			if err := f.acquire(ctx); err != nil {
-				return nil, err
-			}
-			data, err = f.proxy.Mod(ctx, path, version)
-			f.release()
+		data, err := f.cached(ctx, key, func() ([]byte, error) {
+			b, err := f.proxy.Mod(ctx, path, version)
 			if err != nil {
 				return nil, fmt.Errorf("go.mod %s@%s: %w", path, version, err)
 			}
-			if _, err := f.store.WriteImmutable(file, data); err != nil {
-				return nil, err
+			return b, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		return parseGoMod(path, version, data)
+	})
+}
+
+// Info returns the parsed .info of path@version, caching the raw file.
+func (f *Fetcher) Info(ctx context.Context, path, version string) (proxyInfo, error) {
+	return f.infos.do(pair{path, version}, func() (proxyInfo, error) {
+		key, err := rawKey(path, version, ".info")
+		if err != nil {
+			return proxyInfo{}, err
+		}
+		data, err := f.cached(ctx, key, func() ([]byte, error) {
+			b, err := f.proxy.Info(ctx, path, version)
+			if err != nil {
+				return nil, fmt.Errorf("info %s@%s: %w", path, version, err)
 			}
-		} else if err != nil {
-			return nil, err
-		}
-		gm, err := parseGoMod(path, version, data)
+			return b, nil
+		})
 		if err != nil {
-			return nil, err
+			return proxyInfo{}, err
 		}
-		return gm, nil
+		return parseInfo(data)
 	})
 }
 
-// EnsureInfo makes sure info.json of path@version is on disk.
-func (f *Fetcher) EnsureInfo(ctx context.Context, path, version string) error {
-	_, err := f.infos.do(pair{path, version}, func() (struct{}, error) {
-		file, err := f.store.VersionFile(path, version, fileInfo)
-		if err != nil {
-			return struct{}{}, err
-		}
-		ok, err := Exists(file)
-		if err != nil || ok {
-			return struct{}{}, err
-		}
+// Latest returns the proxy's @latest version of path (never cached: it moves).
+func (f *Fetcher) Latest(ctx context.Context, path string) (string, error) {
+	return f.latests.do(path, func() (string, error) {
 		if err := f.acquire(ctx); err != nil {
-			return struct{}{}, err
+			return "", err
 		}
-		data, err := f.proxy.Info(ctx, path, version)
-		f.release()
-		if err != nil {
-			return struct{}{}, fmt.Errorf("info %s@%s: %w", path, version, err)
-		}
-		_, err = f.store.WriteImmutable(file, data)
-		return struct{}{}, err
+		defer f.release()
+		return f.proxy.Latest(ctx, path)
 	})
-	return err
 }
 
-// parseGoMod extracts go directive and requirements. Requirements whose
-// version is not valid semver are dropped: MVS cannot order them.
+// parseGoMod extracts go directive, requirements and retractions. Requirements
+// whose version is not valid semver are dropped: MVS cannot order them.
 func parseGoMod(path, version string, data []byte) (*GoMod, error) {
 	mf, err := modfile.ParseLax(fileGoMod, data, nil)
 	if err != nil {
@@ -152,6 +182,15 @@ func parseGoMod(path, version string, data []byte) (*GoMod, error) {
 			continue
 		}
 		gm.Requires = append(gm.Requires, r.Mod)
+		if r.Indirect {
+			if gm.Indirect == nil {
+				gm.Indirect = map[module.Version]bool{}
+			}
+			gm.Indirect[r.Mod] = true
+		}
+	}
+	for _, r := range mf.Retract {
+		gm.Retracts = append(gm.Retracts, RetractLine{Low: r.Low, High: r.High, Rationale: r.Rationale})
 	}
 	return gm, nil
 }

@@ -31,14 +31,15 @@ type fakeProxy struct {
 	t      *testing.T
 	mu     sync.Mutex
 	files  map[string]string
-	script map[string][]int // path -> statuses returned (in order) before serving normally
+	script map[string][]int  // path -> statuses returned (in order) before serving normally
+	times  map[string]string // "mod@ver" -> publish time served in .info
 	hits   map[string]int
 	srv    *httptest.Server
 }
 
 func newFakeProxy(t *testing.T) *fakeProxy {
 	t.Helper()
-	f := &fakeProxy{t: t, files: map[string]string{}, script: map[string][]int{}, hits: map[string]int{}}
+	f := &fakeProxy{t: t, files: map[string]string{}, script: map[string][]int{}, times: map[string]string{}, hits: map[string]int{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
 	return f
@@ -100,7 +101,24 @@ func (f *fakeProxy) addRawMod(mod, ver, content string) {
 	defer f.mu.Unlock()
 	base := "/" + esc(f.t, mod) + "/@v/" + escV(f.t, ver)
 	f.files[base+".mod"] = content
-	f.files[base+".info"] = fmt.Sprintf(`{"Version":%q,"Time":"2024-01-02T03:04:05Z"}`, ver)
+	f.files[base+".info"] = fmt.Sprintf(`{"Version":%q,"Time":%q}`, ver, f.timeOf(mod, ver))
+}
+
+const defaultInfoTime = "2024-01-02T03:04:05Z"
+
+func (f *fakeProxy) timeOf(mod, ver string) string {
+	if t, ok := f.times[mod+"@"+ver]; ok {
+		return t
+	}
+	return defaultInfoTime
+}
+
+// setTime sets the publish time of mod@ver and refreshes its .info.
+func (f *fakeProxy) setTime(mod, ver, ts string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.times[mod+"@"+ver] = ts
+	f.files["/"+esc(f.t, mod)+"/@v/"+escV(f.t, ver)+".info"] = fmt.Sprintf(`{"Version":%q,"Time":%q}`, ver, ts)
 }
 
 func (f *fakeProxy) setList(mod string, versions ...string) {
