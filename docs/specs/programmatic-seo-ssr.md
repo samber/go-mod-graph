@@ -1,0 +1,342 @@
+# Spec: programmatic SEO pages for Go modules (SSR)
+
+Goal: rank go-mod-graph.samber.dev for "<module> dependencies", "<module> <version> dependencies", "<a> vs <b>" across ~10M module@version pages, < €10/month, small git repo.
+
+## 0. Decisions
+
+- Metrics include aggregate human + AI-referral counters, in public code.
+- `/proxy`: upstream stays open (no allowlist), hardened by CORS trusted origins + request/response shape (§5).
+- Metrics: `/metrics` with basic auth, scraped by Clever Cloud.
+- Regions: Clever Cloud app in EU. B2 bucket in US: acceptable, Cloudflare caches `api.` reads; full cold miss adds one transatlantic hop (~80–100 ms).
+- Launch with 10 seeds (`seeds.txt`), grow after Search Console shows indexation.
+
+- Bucket names are not published: set via CI secrets / env (`B2_DATA_BUCKET`, `B2_RAW_BUCKET`) and the Cloudflare rewrite rule.
+
+## 1. Architecture
+
+```
+Googlebot / users
+   │
+   ▼
+Cloudflare (Free plan: cache, Tiered Cache, rules, purge)
+   ├── go-mod-graph.samber.dev ──► Go app `server/` (Clever Cloud, 512 MB)
+   │                                 ├─ /            SPA (app/dist embedded, current UX)
+   │                                 ├─ /proxy       existing GOPROXY CORS proxy
+   │                                 └─ /m/ … SSR    indexable pages
+   │                                      │ data reads: HTTPS via Cloudflare only
+   │                                      ▼
+   └── api.go-mod-graph.samber.dev ──► B2 public bucket `<data-bucket>` (/v1/…)
+
+Weekly GitHub Action: crawler ──► uploads to B2 directly (`<data-bucket>`, private `<raw-bucket>`)
+                              └─► reload server ──► purge changed URLs ──► warm them up
+```
+
+- Today `go-mod-graph.samber.dev` = SPA on Vercel, proxy = separate Clever Cloud app. Target: **one Go app** (`proxy/` renamed `server/`) serving SPA + proxy + SSR pages. Vercel retired after DNS cutover.
+- SPA built by Vite, embedded with `go:embed` at build time. `/` UX unchanged.
+- Server never talks to B2: no B2 key on Clever Cloud. Reads go `server ⇒ Cloudflare (api.) ⇒ B2`. Only CI job holds B2 write key (uploads).
+- No HTML in storage, no static site build.
+- Git holds code + `seeds.txt` + `compare.txt` only.
+
+## 2. Hosts and URLs
+
+### `go-mod-graph.samber.dev` (SSR, indexed)
+
+| URL                                                                                                          | Content                                                                                                                                                                       | Changes when                                      |
+| ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `/`                                                                                                          | Existing interactive SPA (`/?mod=…&version=…`), unchanged UX. `<link rel="canonical" href="/">` for every query variant; once module loaded, SPA shows link to its `/m/` page | App deploy                                        |
+| `/proxy`, `/health`                                                                                          | Existing CORS proxy for SPA (moved into same app)                                                                                                                             | Deploy                                            |
+| `/m/<module>/`                                                                                               | Hub: latest version graph, version history table + deps-over-time chart, used-by, compare links, badge snippet, advisories, retractions                                       | Module release, weekly advisories, template       |
+| `/m/<module>/@<version>/`                                                                                    | Version page: graph (SVG), deps table, stats, diff vs previous release, advisories of selected deps, retraction notice, "newer version" notice                                | Weekly advisories/retractions, template           |
+| `/compare/<a>-vs-<b>/`                                                                                       | Side-by-side (curated pairs from `compare.txt`)                                                                                                                               | Release of either, template                       |
+| `/top/`                                                                                                      | Ranked hub of seeds                                                                                                                                                           | Weekly, template                                  |
+| `/feed/`                                                                                                     | Last 500 releases                                                                                                                                                             | Weekly, template                                  |
+| `/feed/<YYYY-Www>/`                                                                                          | Releases of one ISO week                                                                                                                                                      | Template only (closed weeks)                      |
+| `/feed.xml`                                                                                                  | Atom, last 1,000 releases                                                                                                                                                     | Weekly                                            |
+| `/badge/<module>.svg`                                                                                        | `deps: N` badge                                                                                                                                                               | Module release                                    |
+| `/sitemaps/index.xml`, `/sitemaps/hubs-<n>.xml`, `/sitemaps/versions-<YYYY-Www>.xml`, `/sitemaps/recent.xml` | Sitemaps (streamed from `<data-bucket>`, see §4)                                                                                                                              | Weekly (index, hubs, recent); weekly files frozen |
+| `/robots.txt`, `/404`                                                                                        | —                                                                                                                                                                             | Template                                          |
+| `/assets/*`                                                                                                  | Hashed CSS + SPA bundle                                                                                                                                                       | Deploy (new hash)                                 |
+
+- Module path in URL = exact Go module path (case-sensitive), not escaped.
+- All HTML complete server-side. No content loaded by client JS (SPA at `/` excepted).
+
+### `api.go-mod-graph.samber.dev` (public data, never indexed)
+
+| URL                                              | Content                                 | Changes when                |
+| ------------------------------------------------ | --------------------------------------- | --------------------------- |
+| `/v1/modules/<esc-module>/@v/<esc-version>.json` | Fat per-version JSON (§3)               | Never (new schema ⇒ `/v2/`) |
+| `/v1/modules/<esc-module>/index.json`            | Versions list + summary rows + latest   | Module release              |
+| `/v1/advisories.json`                            | Global OSV advisories, deduped by alias | Weekly                      |
+| `/v1/retractions.json`                           | Global retracted versions per module    | Weekly                      |
+| `/v1/feed.json`                                  | Last 1,000 releases                     | Weekly                      |
+| `/v1/sitemaps/*.xml`                             | Prebuilt sitemap files                  | Weekly                      |
+| `/v1/LICENSE`                                    | Attribution + licenses                  | Rarely                      |
+
+- `<esc-*>` = `golang.org/x/mod/module` `EscapePath` / `EscapeVersion` (uppercase → `!`+lower).
+- Every JSON has `{"schema":1,"license":"CC-BY-4.0","attribution":"go-mod-graph.samber.dev; advisories: OSV.dev, Go vulndb, GitHub Advisory Database",…}`.
+- CORS `Access-Control-Allow-Origin: *`.
+
+### Private B2 bucket `<raw-bucket>`
+
+- `go.mod` + `.info` cache, keyed like GOPROXY. Disposable: proxy.golang.org is source of truth.
+
+## 3. Data files
+
+### Per-version JSON (one read per page)
+
+- `module`, `version`, `time`, `go`.
+- `requires`: `[[path, version, indirect]]` from root go.mod.
+- `nodes`: `[[path, selectedVersion]]`, `nodes[0]` = root. `edges`: `[[i, j]]`.
+- `layout`: precomputed SVG coordinates per node + viewBox (computed once at crawl, never per request). Large graphs: layout capped at depth ≤ 2, flag `layout_truncated`.
+- `stats`: `direct`, `total`, `depth`.
+- `diff`: vs previous release **by publish time** within same major (`added`, `removed`, `upgraded`). Time order keeps file immutable when backport ships later.
+- `errors`: deps whose go.mod could not be fetched.
+- MVS: unpruned Go MVS (as in current crawler). Document limits.
+
+### Global in-memory files (server loads at boot + on weekly reload)
+
+- `advisories.json`: `{id: {aliases, summary, affected: {module: [[introduced, fixed]]}}}`. Deduped GO-/GHSA- pairs, withdrawn dropped. Few MB.
+- `retractions.json`: `{module: [[low, high, rationale]]}` from latest go.mod of each module. Small.
+- Server computes advisories/retractions for any page at render time: O(nodes) in-memory lookups. No extra I/O.
+
+### Size and cost
+
+- ~2–4 KB per version raw, gzip ~1 KB. 10M versions ≈ 10–20 GB in B2 ≈ $0.07–0.14/month.
+- Store files gzip-encoded (`Content-Encoding: gzip`), `Content-Type: application/json`.
+- B2 bucket lifecycle: keep only last file version (overwrites must not double storage).
+
+## 4. Indexable page design (`/m/…`, `/compare/…`, `/top/`, `/feed/`)
+
+SPA renders ReactFlow canvas from client-side fetches: search engines see empty `<div id="root">`. SEO pages follow opposite rules:
+
+1. **Text first.** Answer to query in first screen as plain text: "`github.com/gin-gonic/gin` v1.12.0 has 35 direct and 60 total dependencies, max depth 3, Go 1.21. Released 2026-02-28."
+2. **One `<h1>`** = module + version. `<h2>` per section: Direct dependencies, All dependencies, Changes since vX, Advisories, Versions, Used by, Compare.
+3. **Tables, not widgets.** Dependencies as `<table>` (module link, selected version, direct/indirect, depth, advisories). Crawlable text and links.
+4. **Inline SVG graph** (server-rendered from precomputed layout): labels are `<text>`, crawler-readable; capped size; `<title>`/`aria-label` summary. Link "Open interactive graph" ⇒ `/?mod=…&version=…`.
+5. **Unique content per page**: diff vs previous release, version history chart (inline SVG), used-by, retraction and advisory notes. No boilerplate-only pages.
+6. **Links everywhere**: breadcrumbs (home › module › version), deps link to their hub when exists, prev/next release, related comparisons. No orphan page.
+7. **Zero client JS** on these pages, no web fonts, one hashed CSS file (< 10 KB), HTML < 50 KB. LCP = text.
+8. **Head**: unique `<title>` and meta description from data, self-canonical, JSON-LD (`SoftwareSourceCode`, `BreadcrumbList`), Open Graph.
+9. **Real status codes**: 200 / 301 / 404 / 503, never 200 "not found" page.
+
+## 5. Go app (`server/`)
+
+- Go, `html/template`, one Clever Cloud app replacing current proxy app. Routes in §2. Existing `/proxy` and `/health` handlers kept as-is.
+- `/proxy` hardening (must ship before DNS cutover). Upstream stays open: any public mirror allowed (dependencies can live on other GOPROXY mirrors), no allowlist. Risk reduced by shape, not host:
+  1. **CORS**: `Access-Control-Allow-Origin` echoes request `Origin` only when in `TRUSTED_ORIGINS` (default `https://go-mod-graph.samber.dev`, `http://localhost:5173`); else no CORS header. Stops other websites using proxy from browsers (not `curl`; items 2–6 do). Replaces today's `ALLOWED_ORIGINS` default `*`.
+  2. **Methods**: `GET`, `HEAD`, `OPTIONS` only (today also forwards `POST` and any method).
+  3. **Path shape**: only GOPROXY protocol paths: `/<escaped-module>/@v/list`, `/@v/<escaped-version>.info|.mod|.zip`, `/<escaped-module>/@latest`. Anything else ⇒ 400. No query string forwarded.
+  4. **Upstream URL**: `https` only, no credentials in URL, no IP-literal host. Dialer resolves host, refuses private, loopback, link-local, multicast, cloud-metadata ranges (SSRF). Redirects re-checked with same rule, max 3.
+  5. **Response forced safe**: `Content-Type` set from path (`text/plain; charset=utf-8` for list/mod, `application/json` for info/latest, `application/zip` for zip), never copied from upstream. Plus `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox; default-src 'none'`, `Content-Disposition: attachment` on `.zip`. Phishing page fetched through proxy cannot render under our domain.
+  6. **Limits**: body cap 10 MB for list/info/mod; `.zip` `HEAD` only (SPA reads `Content-Length` for module weight) or GET capped 500 MB (Go's own module zip limit); timeouts 10 s connect / 30 s total.
+  7. **Cache**: Cloudflare caches `/proxy` with query in cache key: `.info`/`.mod`/`.zip` 1 year (immutable per GOPROXY protocol), `list`/`@latest` 10 min. Most SPA traffic never reaches origin.
+  8. **Rate limit**: Cloudflare rate-limiting rule (Free plan: 1 rule per zone, shared with `api.`): per IP on `/proxy` + `api.` host.
+  9. **Metrics**: `proxy_requests_total{upstream_host_class (default|other), status}`, rejections by reason (`method`, `path`, `ssrf`, `size`).
+- Memory budget (512 MB, `GOMEMLIMIT=400MiB`):
+  - advisories + retractions + seeds/compare index: < 30 MB.
+  - LRU of per-version JSON: 100 MB.
+  - LRU of module `index.json`: 50 MB.
+- Data fetch: HTTP GET `https://api.go-mod-graph.samber.dev/v1/...` only (Cloudflare cache first; B2 only on miss). No B2 SDK, no B2 credentials in app. Timeout 5 s, 1 retry. Data missing ⇒ 404 page. Fetch error ⇒ 503 + `Retry-After` (never cache errors).
+- Sitemaps / feed.xml: streamed from `/v1/sitemaps/` (no 10M-entry index in RAM).
+- Measured: 0.49 ms render on 1 Apple M3 core ⇒ ~700–1,000 pages/s per cheap vCPU. Expected origin load (cache misses, mostly Googlebot): 5–50 req/s.
+- Deterministic output (no timestamps except data dates), so ETags stay stable.
+- Response headers: `Cache-Control` per §7, `ETag`, `Link: <canonical>; rel=canonical` mirrors HTML tag.
+- Weekly reload: `POST /internal/reload` with shared secret header; reloads global files, clears LRUs.
+- Logs and metrics: see §11.
+
+## 6. Redirects and rewrites
+
+1. `/m/<module>` (no trailing slash) ⇒ 301 `/m/<module>/`. Same for version pages.
+2. `/m/<module>/@latest/` ⇒ 301 `/m/<module>/` (stable target: hub).
+3. No redirect from latest to version page. Hub answers 200.
+4. Unknown module ⇒ 404 (not redirect to search).
+5. No case folding: `/m/github.com/azure/x/` and `/m/github.com/Azure/x/` are different modules.
+6. `api.` host: Cloudflare Transform Rule rewrites `/v1/…` ⇒ `/file/<data-bucket>/v1/…` (internal, no redirect).
+7. `http` ⇒ `https` (Cloudflare "Always Use HTTPS").
+
+## 7. Cache rules, purge, warm-up
+
+### Main host
+
+| Rule                               | Match                                                            | Edge TTL                                                          | Browser                       |
+| ---------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------- |
+| Hashed assets                      | `/assets/*`                                                      | 1 year                                                            | `max-age=31536000, immutable` |
+| Version pages                      | `/m/*/@*/`                                                       | 7 days + `stale-while-revalidate=604800`, `stale-if-error=604800` | `max-age=3600`                |
+| Frozen feed weeks, weekly sitemaps | `/feed/20*`, `/sitemaps/versions-*`                              | 30 days + SWR                                                     | `max-age=3600`                |
+| Everything else                    | hubs, compare, top, feed, feed.xml, badges, sitemap index/recent | 30 days, purged by URL                                            | `max-age=300`                 |
+
+- Version pages never purged: advisories refresh within ≤ 7 days via TTL + SWR.
+- Cache key ignores query string, except on `/` (SPA reads it client-side, HTML identical anyway ⇒ ignore everywhere).
+- Tiered Cache (Smart) on.
+
+### `api.` host
+
+| Match                | Edge TTL               | Browser                       |
+| -------------------- | ---------------------- | ----------------------------- |
+| `/v1/modules/*/@v/*` | 1 year                 | `max-age=31536000, immutable` |
+| everything else      | 30 days, purged by URL | `max-age=300`                 |
+
+- Rate limiting rule (Free plan, 1 rule): per IP on `api.` host, e.g. 300 req / 10 s ⇒ block 60 s.
+- `robots.txt` on `api.`: `Disallow: /`. Plus `X-Robots-Tag: noindex` response header rule.
+
+### Purge by URL (weekly job)
+
+- List = hubs, `index.json`, badges, compare pages of modules with new releases + `/top/`, `/feed/`, `/feed.xml`, `/sitemaps/index.xml`, `/sitemaps/recent.xml`, `/sitemaps/hubs-*.xml` + `api.` global files.
+- 100 URLs per request, retry on 429 with backoff. Free on all plans.
+- Template change: purge by hostname `go-mod-graph.samber.dev` (one call). `api.` cache untouched.
+
+### Warm-up
+
+- After purge: GET every purged URL + every new version page, 20–50 req/s, from GitHub Action. Fills Tiered Cache upper tier.
+- No full warm-up of 10M pages: Googlebot warms long tail.
+
+## 8. Indexing
+
+- Sitemaps with accurate `<lastmod>` (release time for versions, last release for hubs). No `changefreq`/`priority`.
+- Weekly version sitemaps (`versions-YYYY-Www.xml`, ≤ 50k URLs each, split `-2`, `-3` if needed) + `recent.xml` (last 7 days).
+- `/feed.xml` (Atom) submitted in Search Console as sitemap.
+- Cloudflare Crawler Hints on (IndexNow for Bing/Yandex).
+- No `crawl-delay`. Crawl rate follows response time + zero 5xx.
+- Internal links: home → `/feed/`, `/top/`; hub → all versions; version → prev/next release + hub; feed week ⇒ prev/next week.
+- `noindex, follow` on version page when its dependency graph equals previous release's (decided from immutable `diff`).
+- Canonical: every page self-canonical. Hub and latest version page distinct (hub has history/used-by/compare).
+- JSON-LD `SoftwareSourceCode` on hub + version pages; `BreadcrumbList` everywhere.
+- Rollout: seeds top 1k ⇒ 100k ⇒ all; grow while Search Console indexation rate holds.
+
+## 9. Weekly job (GitHub Actions, cron Mon 03:00 UTC + manual)
+
+1. Each seed: proxy `@v/list` ⇒ stable versions not yet in `<data-bucket>` (check `index.json`).
+2. MVS for new versions only (go.mod via `<raw-bucket>` cache, else proxy). Compute layout, stats, diff. Upload per-version JSON (gzip).
+3. Rewrite `index.json` of changed modules, `advisories.json`, `retractions.json`, `feed.json`, sitemaps. Upload only when bytes differ (compare SHA1 with B2).
+4. `POST /internal/reload` on server.
+5. Purge by URL (§7), then warm-up.
+6. Job fails loudly on crawl/OSV/purge errors, never deletes data.
+
+- Seeds: `seeds.txt` in git (test: 10 modules). Later from deps.dev BigQuery (manual query, never in CI).
+
+## 10. Public data policy (`api.`)
+
+- License: derived graphs CC-BY 4.0, advisories keep upstream CC-BY 4.0 attribution. `/v1/LICENSE` + credits page on main host.
+- Versioned paths `/v1/`; breaking change ⇒ `/v2/`, `/v1/` kept frozen.
+- No bulk dump for now (copycat risk). Revisit once traffic established.
+
+## 11. Metrics and observability
+
+### Where traffic is visible
+
+- **Origin (Go app)** sees only Cloudflare cache misses. Most long-tail crawler hits are misses, popular pages not ⇒ origin metrics undercount.
+- **Edge totals** (all requests, incl. cache hits): Cloudflare AI Crawl Control (all plans) + Cloudflare analytics; Google Search Console Crawl stats. Weekly job pulls what Free plan API exposes into weekly report (verify GraphQL Analytics availability/retention on Free).
+- Both layers use same crawler names and categories, so dashboards compare.
+
+### Crawler classification (per request, at origin)
+
+1. **Verified category from Cloudflare** (preferred, not spoofable): Request Header Transform Rule sets `X-CF-Bot-Category: cf.verified_bot_category` and `X-CF-Verified: cf.client.bot`. Values: `Search Engine Crawler`, `AI Crawler`, `AI Assistant`, `AI Search`, … (taxonomy changed 2026-07-01: new search crawlers now land in Search). ⚠️ Verify fields usable in Transform Rules on Free plan; else fall back to 2–3 only.
+2. **User-Agent parsing** (crawler name + category), libraries to compare before picking (activity, stars, update cadence):
+   - `github.com/monperrus/crawler-user-agents`: broad crawler pattern list (confirm Go package).
+   - `ai-robots-txt/ai.robots.txt` `robots.json`: AI agents with function (training / search / user-triggered). Not Go module: snapshot embedded via `go:embed`, refreshed by Dependabot-like weekly CI PR.
+   - `github.com/emorilebo/aibouncer`: Go, AI crawler classification + IP / reverse DNS / Web Bot Auth verification. Young project: check maturity.
+3. **IP verification** for top bots when Cloudflare signal missing: official ranges (Googlebot, Bingbot, GPTBot `openai.com/gptbot.json`, Anthropic `claude.com/crawling/bots.json`), refreshed daily in memory.
+
+Categories (label `class`, fixed set ⇒ bounded cardinality):
+
+| `class`          | Examples                                                                                 |
+| ---------------- | ---------------------------------------------------------------------------------------- |
+| `search_engine`  | Googlebot, Bingbot, YandexBot, Baiduspider, DuckDuckBot, Applebot                        |
+| `ai_search`      | OAI-SearchBot, Claude-SearchBot, PerplexityBot                                           |
+| `ai_assistant`   | ChatGPT-User, Claude-User, Perplexity-User (user-triggered fetch)                        |
+| `ai_training`    | GPTBot, ClaudeBot, CCBot, Google-Extended (robots token), Bytespider, meta-externalagent |
+| `seo_tool`       | AhrefsBot, SemrushBot, MJ12bot                                                           |
+| `social_preview` | Slackbot, Twitterbot, facebookexternalhit, LinkedInBot, Discordbot                       |
+| `monitoring`     | Better Stack, UptimeRobot, Cloudflare health checks                                      |
+| `other_bot`      | known bot, no category                                                                   |
+| `human`          | no bot match                                                                             |
+
+Label `crawler` = normalized bot name from allowlist of ~50 names, else `other`. Label `verified` = `true` / `false` (UA claims bot, IP disagrees ⇒ spoofed) / `unknown`.
+
+### Metrics (Prometheus text format, `GET /metrics`)
+
+- Basic auth (`METRICS_USER` / `METRICS_PASSWORD` env). Scraped by Clever Cloud's built-in Prometheus scraper (configure via `CC_METRICS_PROMETHEUS_*` env vars: path, port, credentials; verify exact names in Clever Cloud docs).
+- Cloudflare WAF custom rule blocks `/metrics` and `/internal/*` at edge (Clever Cloud scrapes app directly, not through Cloudflare). Never cached.
+
+HTTP:
+
+- `http_requests_total{route, method, status, class, crawler, verified}` ⇒ crawler req/s = `rate(...[1m])` per crawler / per class.
+- `http_request_duration_seconds{route, class}` (histogram).
+- `http_response_bytes_total{route, class}`, `http_requests_in_flight`.
+- `route` = route template (`module_hub`, `module_version`, `compare`, `feed`, `sitemap`, `badge`, `spa`, `proxy`, `asset`, `other`), never raw path.
+
+SEO serving:
+
+- `pages_served_total{page_type, class, indexable}` (indexable = no `noindex`).
+- `not_found_total{page_type, class}` (demand for modules not crawled yet).
+- `crawler_status_total{crawler, status_class}` (any 5xx/429 for `search_engine` = alert).
+
+Render and data:
+
+- `render_duration_seconds{page_type}`, `render_errors_total{page_type}`.
+- `data_fetch_duration_seconds{kind}` (`version`, `module_index`, `global`, `sitemap`).
+- `data_fetch_total{kind, status, cf_cache}` (`cf_cache` from `CF-Cache-Status` of `api.` response ⇒ edge hit ratio of data reads).
+- `data_fetch_retries_total{kind}`, `data_fetch_timeouts_total{kind}`.
+- `lru_hits_total{cache}`, `lru_misses_total{cache}`, `lru_evictions_total{cache}`, `lru_bytes{cache}`.
+
+Global data:
+
+- `advisories_loaded`, `retractions_loaded`, `modules_indexed`.
+- `data_reload_timestamp_seconds`, `data_reload_errors_total`, `data_age_seconds` (now − crawl time).
+
+Human traffic and AI referrals (aggregate counters only, no IP, no cookie, no per-user data):
+
+- `human_pageviews_total{page_type}`.
+- `referral_visits_total{source, page_type}`: `source` from `Referer` host mapped to fixed set: `chatgpt`, `perplexity`, `claude`, `gemini`, `copilot`, `google`, `bing`, `duckduckgo`, `github`, `other`, `none`. Measures how often AI answers send people to site (GEO).
+
+Proxy (`/proxy`):
+
+- `proxy_requests_total{upstream_allowed, status}`, `proxy_duration_seconds`, `proxy_bytes_total`.
+
+Runtime:
+
+- Go + process collectors: heap, GC pause, goroutines, RSS, CPU, open FDs; `go_memlimit_bytes` vs RSS.
+
+Weekly job (written as public JSON `/v1/stats/crawl-<YYYY-Www>.json` + job summary):
+
+- seeds, new versions, MVS duration p50/p95, proxy.golang.org fetches, `<raw-bucket>` cache hit ratio, OSV advisories (raw vs deduped), bytes uploaded, files skipped (same SHA1), URLs purged, purge 429s, warm-up hit/miss, job duration, errors.
+
+### Logs
+
+- `slog` JSON, one line per request: route, status, duration, class, crawler, verified, cf_cache, page_type. No IP, no full UA stored beyond parsed crawler name (see §15 privacy question).
+- Sampling: 100% for bots and errors, 10% for `human` 2xx.
+
+### Dashboards and alerts
+
+- Dashboard "Crawlers": req/s per class (stacked), top crawlers, verified vs spoofed, status mix per crawler, pages/day per crawler and page_type.
+- Dashboard "Serving": p50/p95 latency per route, render time, data fetch time + `cf_cache` hit ratio, LRU hit ratio, memory vs `GOMEMLIMIT`.
+- Alerts: any 5xx/429 to `search_engine` over 5 min; origin 5xx > 1 %; p95 > 500 ms for 15 min; `data_age_seconds` > 8 days; reload error; RSS > 450 MB; spoofed bot rate spike.
+- Backend: Clever Cloud metrics (scrapes `/metrics`), dashboards + alerts in Clever Cloud's Grafana. Label cardinality budget: < 10k series.
+
+## 12. Cost (monthly)
+
+| Item                                                                           | Cost      |
+| ------------------------------------------------------------------------------ | --------- |
+| Clever Cloud nano instance (existing proxy app, upsized if needed)             | ~€5       |
+| B2 storage (10–20 GB gzip data + raw cache)                                    | ~$0.1–0.2 |
+| B2 uploads, reads, egress to Cloudflare                                        | $0        |
+| Cloudflare Free (cache, Tiered Cache, rules, purge, rate limit, Crawler Hints) | $0        |
+| GitHub Actions (public repo)                                                   | $0        |
+| **Total**                                                                      | **~€5–6** |
+
+## 13. Repo footprint
+
+- Code + `seeds.txt` + `compare.txt`. No `data/`, no generated HTML. Target < 10 MB, < 1,000 files.
+
+## 14. Impact on open PRs
+
+- #81 `feat/crawler`: keep MVS, OSV dedupe, atomic logic. Change output: B2 (`<data-bucket>`, `<raw-bucket>`) instead of `data/` in git; add layout + diff + global files. Drop `data/` commits.
+- #82 `feat/seo-site` (Astro): replaced by Go templates in server. Reuse page designs, slug function, advisory wording, tests as spec. Close.
+- #80 `ci/weekly-crawl`: replace wrangler deploy with crawl ⇒ reload ⇒ purge ⇒ warm-up. Keep root `.gitignore`, `CLAUDE.md`.
+- New: `git mv proxy server`, embed `app/dist`, add SSR routes, restrict `/proxy`. Clever Cloud build: `npm ci && npm run build` in `app/`, then `go build` in `server/`.
+- Cutover: DNS `go-mod-graph.samber.dev` Vercel ⇒ Cloudflare (proxied) ⇒ Clever Cloud; then retire Vercel project + old proxy hostname (keep it redirecting 301 to new `/proxy` for one release).
+- #83 `fix/app-lint`, `fix/module-path-case`: unchanged.
+
+## 15. Open questions
+
+- None. Remaining unknowns marked ⚠️ verify in sections above.
