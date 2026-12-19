@@ -1,0 +1,141 @@
+name: Purge cache
+
+on:
+  push:
+    branches: [main]
+    # Only changes that alter what visitors see. Dependabot commits touch manifests
+    # and lockfiles only, so the negated patterns keep them out.
+    paths:
+      - "app/**"
+      - "!app/package.json"
+      - "!app/package-lock.json"
+      - "server/internal/pages/**"
+      - "server/internal/data/**"
+      - "server/internal/spa/**"
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: What to purge
+        type: choice
+        required: true
+        default: "latest: module hubs, latest version pages, badges, compare pages"
+        # The first word, before the colon, selects the purge call.
+        options:
+          - "site: every page of the website (hostname go-mod-graph.samber.dev)"
+          - "latest: module hubs, latest version pages, badges, compare pages"
+          - "lists: top, recent, compare, sitemaps, feed.xml, robots.txt"
+          - "modules: every module page (hubs, all versions, badges)"
+          - "seed: pages of seed modules"
+          - "dependency: pages of non-seed modules"
+          - "hub: module hub pages only"
+          - "version: every version page"
+          - "badge: README badges"
+          - "module: one module, set the module input below"
+          - "api: data API host (api.go-mod-graph.samber.dev), rarely needed: mutable files already expire after 5 min"
+      module:
+        description: Module path, required when scope is module (for example github.com/samber/lo)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+# Queue purges instead of cancelling one that is waiting for a deploy or retrying.
+concurrency:
+  group: purge-cache
+  cancel-in-progress: false
+
+env:
+  # Overridable with repository variables.
+  SITE_URL: ${{ vars.SITE_URL || 'https://go-mod-graph.samber.dev' }}
+  API_URL: ${{ vars.API_URL || 'https://api.go-mod-graph.samber.dev' }}
+
+jobs:
+  deploy:
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    # 1 min head start + 5 min polling + purge retries (5 min at most) fit well inside 15.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Wait for the deploy
+        # The host rebuilds from main after the merge. /health reports the build's commit.
+        # Past 5 minutes, purge anyway: a late purge beats stale pages, and the warning
+        # tells us to check the deploy.
+        run: |
+          set -euo pipefail
+          sleep 60
+          deadline=$((SECONDS + 300))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            live=$(curl -fsS --max-time 10 "$SITE_URL/health" | jq -r '.version // empty' || true)
+            if [ "$live" = "$GITHUB_SHA" ]; then
+              echo "Deploy confirmed: $live"
+              exit 0
+            fi
+            echo "Waiting for $GITHUB_SHA, live version: ${live:-unknown}"
+            sleep 15
+          done
+          echo "::warning::Deploy of $GITHUB_SHA was not confirmed within 5 minutes; purging anyway."
+
+      - name: Purge the site hostname
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_ZONE_ID: ${{ secrets.CF_ZONE_ID }}
+        run: |
+          set -euo pipefail
+          host="${SITE_URL#*://}"
+          host="${host%%/*}"
+          .github/scripts/cf-purge.sh hosts "$host"
+
+  manual:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Purge
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_ZONE_ID: ${{ secrets.CF_ZONE_ID }}
+          # Inputs reach the shell as env vars only, never interpolated into the script.
+          SCOPE: ${{ inputs.scope }}
+          MODULE: ${{ inputs.module }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          host_of() {
+            local h="${1#*://}"
+            echo "${h%%/*}"
+          }
+          # Go module paths allow letters, digits and - . _ ~ /; 200 chars keeps the
+          # tag far below Cloudflare's 1024 limit.
+          max_module_len=200
+          module_re='^[A-Za-z0-9][A-Za-z0-9._~/-]*$'
+
+          action="${SCOPE%%:*}"
+          case "$action" in
+            site)
+              .github/scripts/cf-purge.sh hosts "$(host_of "$SITE_URL")"
+              ;;
+            api)
+              .github/scripts/cf-purge.sh hosts "$(host_of "$API_URL")"
+              ;;
+            latest | lists | modules | seed | dependency | hub | version | badge)
+              .github/scripts/cf-purge.sh tags "$action"
+              ;;
+            module)
+              if [ -z "$MODULE" ] || [ "${#MODULE}" -gt "$max_module_len" ] || ! [[ "$MODULE" =~ $module_re ]]; then
+                echo "::error::scope module needs a valid module path in the module input (letters, digits, - . _ ~ /)"
+                exit 1
+              fi
+              # Same as Go's module.EscapePath for ASCII: each uppercase letter becomes ! plus its lowercase.
+              escaped=$(printf '%s' "$MODULE" | perl -pe 's/([A-Z])/"!".lc($1)/ge')
+              .github/scripts/cf-purge.sh tags "m:$escaped"
+              ;;
+            *)
+              echo "::error::unknown scope: $action"
+              exit 1
+              ;;
+          esac

@@ -12,7 +12,7 @@ on:
         type: string
         default: "2"
       dry_run:
-        description: Crawl to a local directory only; no storage, reload, purge or warm-up
+        description: Crawl to a local directory only; no storage, reload or purge
         type: boolean
         default: false
 
@@ -37,15 +37,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set output paths
-        # Crawler outputs, consumed by cfpurge. The runner context is not available in env blocks.
-        run: |
-          {
-            echo "PURGE_LIST=$RUNNER_TEMP/purge-list.txt"
-            echo "WARM_LIST=$RUNNER_TEMP/warm-list.txt"
-            echo "DRY_RUN_OUT=$RUNNER_TEMP/dry-run-out"
-          } >> "$GITHUB_ENV"
-
       - uses: actions/setup-go@v7
         with:
           go-version-file: crawler/go.mod
@@ -53,8 +44,9 @@ jobs:
       - name: Crawl
         id: crawl
         # The crawler exits non-zero on OSV or retraction failure, but only after it
-        # published everything else. Keep going so reload, purge and warm-up still
-        # run; the last step fails the workflow to notify us. Data is never deleted.
+        # published everything else. Keep going so the wait, reload and purge still
+        # run and the fresh data reaches visitors; the last step fails the workflow
+        # to notify us. Data is never deleted.
         continue-on-error: true
         env:
           DRY_RUN: ${{ inputs.dry_run }}
@@ -69,23 +61,18 @@ jobs:
           S3_FORCE_PATH_STYLE: ${{ !inputs.dry_run && vars.S3_FORCE_PATH_STYLE || '' }}
           S3_CHECKSUM_MODE: ${{ !inputs.dry_run && vars.S3_CHECKSUM_MODE || '' }}
         run: |
-          args=(-seeds seeds.txt -purge-list "$PURGE_LIST" -warm-list "$WARM_LIST" -site-url "$SITE_URL")
+          args=(-seeds seeds.txt -site-url "$SITE_URL")
           if [ "$DRY_RUN" = "true" ]; then
-            args+=(-out "$DRY_RUN_OUT")
+            args+=(-out "$RUNNER_TEMP/dry-run-out")
           fi
           cd crawler
           go run . "${args[@]}"
 
-      - name: Upload purge and warm lists (dry run)
-        if: ${{ !cancelled() && inputs.dry_run }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: dry-run-lists
-          path: |
-            ${{ env.PURGE_LIST }}
-            ${{ env.WARM_LIST }}
-          if-no-files-found: warn
-          retention-days: 7
+      - name: Wait for the data API edge cache
+        if: ${{ !inputs.dry_run }}
+        # The data API host caches mutable files for 5 minutes at the edge. Reloading
+        # earlier would make the server re-read stale copies.
+        run: sleep 300
 
       - name: Reload server data
         if: ${{ !inputs.dry_run }}
@@ -94,25 +81,23 @@ jobs:
         # The server re-reads the global files from storage. Retries cover a restart
         # or a transient 5xx; --retry-all-errors includes connection failures.
         run: |
+          set -euo pipefail
           curl -fsS -X POST \
             --retry 3 --retry-delay 10 --retry-all-errors --max-time 60 \
             -H "Authorization: Bearer $RELOAD_TOKEN" \
             "$SITE_URL/internal/reload"
 
-      - name: Purge cache by URL
+      - name: Purge cache by tag
         if: ${{ !inputs.dry_run }}
         env:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CF_ZONE_ID: ${{ secrets.CF_ZONE_ID }}
-        run: cd scripts/ci/cfpurge && go run . purge -list "$PURGE_LIST"
-
-      - name: Warm up pages
-        if: ${{ !inputs.dry_run }}
-        # Purged URLs plus new version pages, at most 20 req/s.
-        run: cd scripts/ci/cfpurge && go run . warm -list "$PURGE_LIST" -list "$WARM_LIST"
+        # latest: hubs, latest version pages, badges, compare pages. lists: top, feed,
+        # compare index, sitemaps, feed.xml, robots. Old version pages are immutable.
+        run: .github/scripts/cf-purge.sh tags latest lists
 
       - name: Fail because the crawl failed
-        # Runs even when reload or purge failed, so a crawl failure is never masked.
+        # Runs even when the wait, reload or purge failed, so a crawl failure is never masked.
         if: ${{ always() && steps.crawl.outcome == 'failure' }}
         run: |
           echo "::error::Crawler exited non-zero. Data that was valid is published; check the Crawl step logs (OSV or retraction refresh most likely)."
