@@ -194,33 +194,31 @@
   align-items: center;
   gap: var(--spacing-sm);
   padding: var(--spacing-sm) var(--spacing-lg);
-  background: linear-gradient(135deg, #fa4646 0%, #fb7b7b 100%);
-  color: white;
-  border: none;
-  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-2);
   cursor: pointer;
-  transition: all var(--transition-normal);
-  font-weight: var(--font-weight-semibold);
-  font-size: var(--font-size-sm);
-  box-shadow: var(--shadow-sm);
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+  font-weight: var(--font-weight-medium);
+  font-size: var(--font-size-md);
   text-decoration: none;
 }
 
 .empty-state-sponsor:hover {
-  box-shadow: var(--shadow-md);
-  transform: translateY(-1px);
+  background: var(--surface-2);
+  color: var(--text);
 }
 
-.empty-state-sponsor:active {
-  transform: translateY(0);
-}
-
+/* The heart keeps the text color: no off-palette red. */
 .empty-state-sponsor-icon {
-  transition: transform var(--transition-normal);
+  flex-shrink: 0;
 }
 
-.empty-state-sponsor:hover .empty-state-sponsor-icon {
-  transform: scale(1.1);
+@media (prefers-reduced-motion: reduce) {
+  .empty-state-sponsor {
+    transition: none;
+  }
 }
 
 /* Responsive Design */
