@@ -64,7 +64,7 @@ func (c *Crawler) publishIndexes(ctx context.Context, latest map[string]VersionS
 		if !m.processed || !m.loaded || len(m.rows) == 0 {
 			continue
 		}
-		c.putMutableDoc(ctx, indexKey, n, buildIndex(n, sortedRows(m.rows), usedBy[n]))
+		c.putIndex(ctx, n, buildIndex(n, sortedRows(m.rows), usedBy[n]))
 	}
 }
 
@@ -81,29 +81,46 @@ func (c *Crawler) checkpoint(ctx context.Context, level []*moduleState, st *Stat
 		if doc.UsedBy == nil {
 			doc.UsedBy = [][2]string{}
 		}
-		c.putMutableDoc(ctx, indexKey, m.mod, doc)
+		c.putIndex(ctx, m.mod, doc)
 	}
 	c.publishCatalog(ctx, st)
 }
 
-func (c *Crawler) putMutableDoc(ctx context.Context, keyFn func(string) (string, error), arg string, doc any) {
-	key, err := keyFn(arg)
+// putIndex writes the @index.json of mod and records the module when the file changed.
+func (c *Crawler) putIndex(ctx context.Context, mod string, doc any) {
+	key, err := indexKey(mod)
 	if err != nil {
 		c.fail(err)
 		return
 	}
-	c.putMutableKey(ctx, key, doc)
+	if c.putMutableKey(ctx, key, doc) {
+		c.changes.index(mod)
+	}
 }
 
-func (c *Crawler) putMutableKey(ctx context.Context, key string, doc any) {
+// putMutableKey encodes and uploads a JSON document; it reports whether the object changed.
+func (c *Crawler) putMutableKey(ctx context.Context, key string, doc any) bool {
 	data, err := marshalCompact(doc)
 	if err != nil {
 		c.fail(fmt.Errorf("encode %s: %w", key, err))
-		return
+		return false
 	}
-	if _, err := c.data.PutMutable(ctx, key, data, mediaJSON); err != nil && ctx.Err() == nil {
-		c.fail(err)
+	return c.putMutableBytes(ctx, key, data, mediaJSON)
+}
+
+// putMutableBytes uploads a mutable object and records it for the purge list when it changed.
+func (c *Crawler) putMutableBytes(ctx context.Context, key string, data []byte, media string) bool {
+	uploaded, err := c.data.PutMutable(ctx, key, data, media)
+	if err != nil {
+		if ctx.Err() == nil {
+			c.fail(err)
+		}
+		return false
 	}
+	if uploaded {
+		c.changes.key(key)
+	}
+	return uploaded
 }
 
 // catalogRow is the catalog entry of a module: live values when its rows are known,
@@ -177,7 +194,7 @@ func (c *Crawler) publishFeedAndSitemaps(ctx context.Context) {
 			hubs = append(hubs, hubEntry{Module: n, Time: r.Time})
 		}
 	}
-	c.putMutableKey(ctx, dataPrefix+"feed.json", buildFeed(c.now(), all))
+	c.putMutableKey(ctx, feedKey, buildFeed(c.now(), all))
 
 	files, err := buildSitemaps(c.cfg.SiteURL, c.now(), hubs, all)
 	if err != nil {
@@ -185,9 +202,7 @@ func (c *Crawler) publishFeedAndSitemaps(ctx context.Context) {
 		return
 	}
 	for _, f := range files {
-		if _, err := c.data.PutMutable(ctx, sitemapKeyPrefix+f.Name, f.Data, mediaXML); err != nil && ctx.Err() == nil {
-			c.fail(err)
-		}
+		c.putMutableBytes(ctx, sitemapKeyPrefix+f.Name, f.Data, mediaXML)
 	}
 }
 

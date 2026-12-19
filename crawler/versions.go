@@ -181,7 +181,8 @@ func (c *Crawler) buildVersion(ctx context.Context, s *moduleState, version stri
 	if err != nil {
 		return nil, err
 	}
-	if _, err := c.data.PutImmutable(ctx, key, data, mediaJSON); err != nil {
+	uploaded, err := c.data.PutImmutable(ctx, key, data, mediaJSON)
+	if err != nil {
 		return nil, err
 	}
 	sum := &VersionSummary{Module: s.mod, Version: version, Time: doc.Time, Nodes: doc.Nodes, Stats: doc.Stats, Diff: doc.Diff}
@@ -189,6 +190,9 @@ func (c *Crawler) buildVersion(ctx context.Context, s *moduleState, version stri
 	s.rows[version] = rowOf(*sum)
 	c.built[pair{s.mod, version}] = sum
 	c.rowsMu.Unlock()
+	if uploaded {
+		c.changes.version(s.mod, version)
+	}
 	slog.Info("version written", "module", s.mod, "version", version, "nodes", len(doc.Nodes), "errors", len(doc.Errors))
 	return sum, nil
 }

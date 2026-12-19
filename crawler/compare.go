@@ -87,5 +87,7 @@ func (c *Crawler) publishCompare(ctx context.Context) {
 		s := c.mods[m]
 		return s != nil && s.loaded && len(s.rows) > 0
 	}
-	c.putMutableKey(ctx, compareKey, buildCompare(pairs, computed))
+	doc := buildCompare(pairs, computed)
+	c.changes.setPairs(doc.Pairs)
+	c.putMutableKey(ctx, compareKey, doc)
 }
