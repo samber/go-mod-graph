@@ -235,11 +235,13 @@ Every server-rendered response carries `Cache-Tag: <comma-separated tags>`. Clou
 
 ### Cloudflare checklist
 
-- Cache rule, main host: `/assets/*` 1 year; `/m/*/@*/` 7 days; lists 1 hour; everything else 30 days. Origin `Cache-Control` decides browser TTL.
-- Cache rule, `api.` host: `/v1/modules/*/@v/*` status 200 edge TTL 1 year, status 404 at most 60 s; other files 5 minutes.
+- DNS: `go-mod-graph` CNAME to the Clever Cloud app domain, `api.go-mod-graph` CNAME to the bucket's public host. Both proxied. SSL Full (strict); if the `api.` host answers 526, a Configuration Rule sets SSL Full for that host only.
+- URL rewrite, `api.` host: `/v1/...` to the bucket's public path (`/file/<bucket>/v1/...` or the provider's equivalent).
+- Cache rule, main host: eligible for cache except `/internal/*`, `/health`, `/metrics`; edge TTL "use cache-control header if present, bypass if not"; browser TTL respects origin. The server's `s-maxage` per route already encodes the TTLs (assets 1 year, versions 7 days, lists 1 hour, the rest 30 days).
+- Cache rule, `api.` host: `/@v/*` (`.json`, `.mod`, `.info`) status 200 edge TTL 1 year, status 404 at most 60 s; other files 5 minutes. Ignore origin cache headers.
 - API token scoped Zone > Cache Purge (`CF_API_TOKEN`), plus `CF_ZONE_ID`, as CI secrets.
-- WAF custom rule blocks `/metrics` and `/internal/*` at edge.
-- Rate limiting rule on `/proxy` and `api.`.
+- WAF custom rules: block `/metrics` (scraped inside Clever Cloud, never through the CDN); block `/internal/*` unless the method is `POST` (the weekly reload goes through the CDN, the server checks its bearer token); block every `api.` path outside `/v1/` (otherwise the host would serve any public bucket of the storage provider).
+- Rate limiting rule on `/proxy` and `api.`: one rule on the Free plan, 100 requests per 10 s per IP, block 10 s.
 - Tiered Cache (Smart), Always Use HTTPS, Crawler Hints on.
 - Purge only by tag or hostname. Never "Purge Everything".
 
