@@ -156,6 +156,8 @@ type IndexDoc struct {
 	Latest   string         `json:"latest"`
 	Versions []IndexVersion `json:"versions"`
 	UsedBy   [][2]string    `json:"used_by"`
+	// UsedByCount is the full number of users; UsedBy keeps the first usedByCap by module.
+	UsedByCount int `json:"used_by_count"`
 }
 
 // Advisory is one deduplicated advisory.
@@ -182,12 +184,48 @@ type RetractionsDoc struct {
 	Modules map[string][]Retraction `json:"modules"`
 }
 
-// ModulesDoc is /v1/state/modules.json: crawler state, not part of the public contract.
-// It is the sorted set of every module that appeared as a node in a crawled graph,
-// so advisories and retractions cover old versions without reading their files.
-type ModulesDoc struct {
+// CatalogRow is [module, latest, version_count, seed, depth, last_crawled].
+type CatalogRow struct {
+	Module       string
+	Latest       string // "" when no version is computed
+	VersionCount int
+	Seed         bool // informative: started the walk (input seeds.txt is never published)
+	Depth        int
+	LastCrawled  string // timeLayout; "" when never listed
+}
+
+// MarshalJSON implements json.Marshaler.
+func (r CatalogRow) MarshalJSON() ([]byte, error) {
+	return marshalCompact([]any{r.Module, r.Latest, r.VersionCount, r.Seed, r.Depth, r.LastCrawled})
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (r *CatalogRow) UnmarshalJSON(b []byte) error {
+	var raw [6]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return fmt.Errorf("%w: catalog row: %v", ErrMalformed, err)
+	}
+	fields := []any{&r.Module, &r.Latest, &r.VersionCount, &r.Seed, &r.Depth, &r.LastCrawled}
+	for i, f := range fields {
+		if err := json.Unmarshal(raw[i], f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CatalogDoc is /v1/modules.json: every module the crawler knows, computed or not.
+// It is also the crawl state: a module absent from it was never discovered.
+type CatalogDoc struct {
 	Envelope
-	Modules []string `json:"modules"`
+	Generated string       `json:"generated"`
+	Modules   []CatalogRow `json:"modules"`
+}
+
+// CompareDoc is /v1/compare.json: the curated comparison pairs whose modules are both computed.
+type CompareDoc struct {
+	Envelope
+	Pairs [][2]string `json:"pairs"`
 }
 
 // FeedRelease is one entry of FeedDoc.Releases.

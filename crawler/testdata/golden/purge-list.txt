@@ -1,0 +1,25 @@
+# compare-changed
+https://api.go-mod-graph.samber.dev/v1/advisories.json
+https://api.go-mod-graph.samber.dev/v1/compare.json
+https://api.go-mod-graph.samber.dev/v1/feed.json
+https://api.go-mod-graph.samber.dev/v1/modules.json
+https://api.go-mod-graph.samber.dev/v1/modules/example.com/user/@index.json
+https://api.go-mod-graph.samber.dev/v1/modules/github.com/example/!root/@index.json
+https://api.go-mod-graph.samber.dev/v1/retractions.json
+https://api.go-mod-graph.samber.dev/v1/sitemaps/hubs-1.xml
+https://api.go-mod-graph.samber.dev/v1/sitemaps/index.xml
+https://api.go-mod-graph.samber.dev/v1/sitemaps/recent.xml
+https://api.go-mod-graph.samber.dev/v1/sitemaps/versions-2024-W01.xml
+https://api.go-mod-graph.samber.dev/v1/sitemaps/versions-2024-W05.xml
+https://api.go-mod-graph.samber.dev/v1/sitemaps/versions-2024-W09.xml
+https://api.go-mod-graph.samber.dev/v1/stats/crawl-2026-W52.json
+https://go-mod-graph.samber.dev/badge/example.com/user.svg
+https://go-mod-graph.samber.dev/badge/github.com/example/Root.svg
+https://go-mod-graph.samber.dev/feed.xml
+https://go-mod-graph.samber.dev/feed/
+https://go-mod-graph.samber.dev/m/example.com/user/
+https://go-mod-graph.samber.dev/m/github.com/example/Root/
+https://go-mod-graph.samber.dev/sitemaps/hubs-1.xml
+https://go-mod-graph.samber.dev/sitemaps/index.xml
+https://go-mod-graph.samber.dev/sitemaps/recent.xml
+https://go-mod-graph.samber.dev/top/

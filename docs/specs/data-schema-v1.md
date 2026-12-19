@@ -18,12 +18,19 @@ Binding contract between the crawler (writer) and the Go app (reader). Complemen
 |---|---|
 | `/v1/modules/<esc-module>/@v/<esc-version>.json` | Immutable |
 | `/v1/modules/<esc-module>/@index.json` | Rewritten when module changes |
+| `/v1/modules.json` | Catalog of every known module, rewritten each run |
+| `/v1/compare.json` | Curated comparison pairs, rewritten when `compare.txt` or the catalog changes |
 | `/v1/advisories.json` | Weekly |
 | `/v1/retractions.json` | Weekly |
 | `/v1/feed.json` | Weekly |
 | `/v1/stats/crawl-<YYYY>-W<ww>.json` | Written once per run |
-| `/v1/state/modules.json` | Crawler state, not part of the contract: readers must ignore it |
 | `/v1/sitemaps/index.xml`, `/v1/sitemaps/hubs-<n>.xml`, `/v1/sitemaps/versions-<YYYY>-W<ww>[-<k>].xml`, `/v1/sitemaps/recent[-<k>].xml` | Weekly (`versions-*` frozen once their week is over) |
+
+## Input and output
+
+- INPUT `crawler/seeds.txt` (in git): the walk's starting set. It is never published.
+- OUTPUT `/v1/modules.json`: what the crawler actually computed or discovered. The website reads only the output (this catalog plus per-module and per-version files), never `seeds.txt`.
+- The crawler reads the catalog back as its previous state. It does not need it to know the seeds (they always come from `seeds.txt`), so the catalog is rebuildable.
 
 Note: spec §2 says `index.json`; v1 uses `@index.json` to rule out any collision with a module path element.
 
@@ -72,14 +79,41 @@ The `layout` header carries `width`, `height`, `node_width`, `node_height` and `
   "module": "github.com/gin-gonic/gin",
   "latest": "v1.12.0",
   "versions": [{"v": "v1.12.0", "time": "2026-02-28T10:00:00Z", "direct": 35, "total": 60, "depth": 3, "same_as_previous": false}],
-  "used_by": [["github.com/foo/bar", "v2.3.0"]]
+  "used_by": [["github.com/foo/bar", "v2.3.0"]],
+  "used_by_count": 1
 }
 ```
 
 - `versions`: every crawled stable version, sorted by semver descending. `same_as_previous` = `diff.previous` is not `null` and `diff` has no added/removed/upgraded/downgraded (page gets `noindex, follow`). A first release (no previous) is always `false`: it stays indexable.
 - `latest`: highest stable semver crawled.
-- `used_by`: crawled root modules whose **latest** version selects this module; `[rootModule, rootLatestVersion]`, sorted by module.
-- Written for every root module (seed). Not written for deps-only modules.
+- `used_by`: computed modules whose **latest** version selects this module; `[module, itsLatestVersion]`, sorted by module, capped at the first 1,000 entries. `used_by_count` = the real number of users (may exceed the list).
+- Written for every computed module, seed or dependency (same pages for both). Not written for modules known but not computed.
+
+## Catalog `/v1/modules.json`
+
+```json
+{
+  "schema": 1, "license": "CC-BY-4.0", "attribution": "…",
+  "generated": "2026-12-21T03:30:00Z",
+  "modules": [["github.com/gin-gonic/gin", "v1.12.0", 62, true, 0, "2026-12-21T03:12:00Z"]]
+}
+```
+
+- Row = `[module, latest, version_count, seed, depth, last_crawled]`, types `[string, string, int, bool, int, string]`, sorted by module. Arrays keep the file compact at a million rows.
+- Policy: every module that appears as a node of any computed graph is itself computed, with all its stable versions, exactly like a seed. The crawler walks breadth-first to a fixed point.
+- `depth` = minimum distance from a seed, where module X is at distance 1 from M when X appears as a node in a computed graph of M (transitive, any version). Seeds are 0. Exact after a from-scratch run; later incremental runs lower a depth when a new graph shows a shorter path but do not re-walk old versions.
+- `seed`: informative (the module started the walk). `seeds.txt` is the input and is never published.
+- `latest` = highest stable version computed, `version_count` = number of computed versions. A module discovered but not computed (stopped by a crawl cap, absent from the proxy, or without stable version) has `latest` `""` and `version_count` 0.
+- `last_crawled`: time of the last run that listed the module on the proxy, `""` if never.
+- Coverage: `advisories.json` and `retractions.json` cover every catalog module.
+
+## Compare pairs `/v1/compare.json`
+
+```json
+{"schema": 1, "license": "CC-BY-4.0", "attribution": "…", "pairs": [["github.com/gin-gonic/gin", "github.com/labstack/echo/v4"]]}
+```
+
+- Built from the curated `crawler/compare.txt`. Each pair is ordered A < B, pairs are sorted and deduplicated. A pair whose two modules are not both computed is dropped (logged by the crawler).
 
 ## Advisories `/v1/advisories.json`
 
@@ -94,7 +128,7 @@ The `layout` header carries `width`, `height`, `node_width`, `node_height` and `
 ```
 
 - Deduped: one entry per alias group, id preference `GO-` (smallest), else smallest id; withdrawn dropped.
-- `modules`: affected module ⇒ list of `[introduced, fixed]` semver ranges, `v`-prefixed; `fixed` = `""` when unfixed. A range closed by OSV `last_affected` (an inclusive bound this schema cannot express) is also unfixed (`""`): readers over-report rather than miss. Covers every module appearing as a node in any crawled graph, for every version of it (ranges, not versions, are listed); modules with no advisory are absent.
+- `modules`: affected module ⇒ list of `[introduced, fixed]` semver ranges, `v`-prefixed; `fixed` = `""` when unfixed. A range closed by OSV `last_affected` (an inclusive bound this schema cannot express) is also unfixed (`""`): readers over-report rather than miss. Covers every catalog module, for every version of it (ranges, not versions, are listed); modules with no advisory are absent.
 
 ## Retractions `/v1/retractions.json`
 
@@ -102,7 +136,7 @@ The `layout` header carries `width`, `height`, `node_width`, `node_height` and `
 {"schema": 1, "license": "CC-BY-4.0", "attribution": "…", "modules": {"example.com/m": [["v1.0.0", "v1.0.5", "rationale text"]]}}
 ```
 
-- From the `retract` directives of the latest go.mod (`@latest`) of every module appearing as a node. Single version ⇒ `low == high`. Modules without retractions omitted.
+- From the `retract` directives of the latest go.mod (`@latest`) of every catalog module. Single version ⇒ `low == high`. Modules without retractions omitted.
 
 ## Feed `/v1/feed.json`
 
@@ -114,12 +148,16 @@ The `layout` header carries `width`, `height`, `node_width`, `node_height` and `
 
 ## Crawl stats `/v1/stats/crawl-<YYYY>-W<ww>.json`
 
-Seeds, new versions, MVS duration p50/p95 (ms), proxy fetches, raw-cache hit ratio, advisories raw vs deduped, bytes uploaded, files skipped (same hash), errors, duration. Field names: snake_case, free-form v1.
+Seeds, modules (total, computed, deferred by a cap, per depth), cap hit, new versions, MVS duration p50/p95 (ms), proxy fetches, raw-cache hit ratio, advisories raw vs deduped, bytes uploaded, files skipped (same hash), errors, duration. Field names: snake_case, free-form v1.
 
 ## Sitemaps
 
 - Standard sitemaps protocol, URLs on `https://go-mod-graph.samber.dev`.
-- `hubs-<n>.xml`: `/m/<module>/` for every root, `<lastmod>` = time of latest version; ≤ 50,000 URLs per file.
+- `hubs-<n>.xml`: `/m/<module>/` for every computed module, `<lastmod>` = time of latest version; ≤ 50,000 URLs per file.
 - `versions-<YYYY>-W<ww>.xml`: version pages released (by `time`) in that ISO week, excluding `same_as_previous`; `<lastmod>` = release time; split `-2`, `-3` past 50,000.
 - `recent.xml`: versions released in the last 90 days (release time `>= generation time - 90 days`), newest first, excluding `same_as_previous`. Past 50,000 URLs it splits like the weekly files: the first file keeps the name `recent.xml`, the rest are `recent-2.xml`, `recent-3.xml`, … (newest first). `recent.xml` always exists, possibly empty.
 - `index.xml`: sitemap index of all of the above, `<lastmod>` = newest entry of each file.
+
+## Purge and warm lists (crawler output, not part of the API)
+
+The crawler can write two plain-text files for the CDN job (`-purge-list`, `-warm-list`): the absolute URLs whose content changed during the run, and the version pages created. Every mutable object listed above is purged by its API URL when uploaded; per-version files are immutable and never listed. Site pages derived from the data (hub, badge, top, feed, sitemaps) are listed when their inputs changed, and the line `# compare-changed` flags compare pages. Details: `crawler/CLAUDE.md`.
