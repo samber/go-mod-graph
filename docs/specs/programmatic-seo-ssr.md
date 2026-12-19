@@ -7,12 +7,12 @@ Goal: rank go-mod-graph.samber.dev for "<module> dependencies", "<module> <versi
 - Metrics include aggregate human + AI-referral counters, in public code.
 - `/proxy`: upstream stays open (no allowlist), hardened by a static CORS origin + request/response shape (§5).
 - Metrics: `/metrics` with basic auth, scraped by Clever Cloud.
-- Regions: Clever Cloud app in EU. Data bucket in US: acceptable, Cloudflare caches `api.` reads; full cold miss adds one transatlantic hop (~80–100 ms).
+- Regions: Clever Cloud app in EU. Bucket in US: acceptable, Cloudflare caches `api.` reads; full cold miss adds one transatlantic hop (~80–100 ms).
 - Launch with 10 seeds (`seeds.txt`), grow after Search Console shows indexation.
 - The website shows seeds AND their dependencies, with the same pages. One uniform policy: every module that appears as a node in any computed graph is itself computed (all its stable versions), breadth-first to a fixed point. Safety caps (`-max-depth`, `-max-modules`, `-max-new-versions`) are set explicitly by CI, never defaulted.
 - Two files, two roles: INPUT `crawler/seeds.txt` (in git, the walk's starting set, never published); OUTPUT `v1/modules.json` (catalog of what the crawler actually computed or discovered, the only module list the website reads).
 
-- Bucket names are not published: set via CI secrets / env (`S3_DATA_BUCKET`, `S3_RAW_BUCKET`) and the Cloudflare rewrite rule.
+- The bucket name is not published: set via the CI secret / env `S3_BUCKET` and the Cloudflare rewrite rule. One bucket holds the data API and the raw go.mod/.info cache.
 
 ## 1. Architecture
 
@@ -27,15 +27,16 @@ Cloudflare (Free plan: cache, Tiered Cache, rules, purge by tag)
    │                                 └─ /m/ … SSR    indexable pages
    │                                      │ data reads: HTTPS via Cloudflare only
    │                                      ▼
-   └── api.go-mod-graph.samber.dev ──► public bucket `<data-bucket>` (/v1/…)
+   └── api.go-mod-graph.samber.dev ──► public bucket `<bucket>` (/v1/…)
 
-Weekly GitHub Action: crawler ──► uploads to S3-compatible object storage directly (`<data-bucket>`, private `<raw-bucket>`)
+Weekly GitHub Action: crawler ──► writes to S3-compatible object storage directly (`<bucket>`, PutObject only)
+                              ◄── reads through `api.` (CDN), never through the storage API
                               └─► reload server ──► purge tags `latest` + `lists`
 ```
 
 - Today `go-mod-graph.samber.dev` = SPA on Vercel, proxy = separate Clever Cloud app. Target: **one Go app** (`proxy/` renamed `server/`) serving SPA + proxy + SSR pages. Vercel retired after DNS cutover.
 - SPA built by Vite, embedded with `go:embed` at build time. `/` UX unchanged.
-- Server never talks to the object storage: no storage key on Clever Cloud. Reads go `server ⇒ Cloudflare (api.) ⇒ bucket`. Only the CI job holds the storage write key (uploads).
+- Server never talks to the object storage: no storage key on Clever Cloud. Reads go `server ⇒ Cloudflare (api.) ⇒ bucket`. Only the CI job holds the storage write key (uploads). The crawler writes through the S3 API and reads everything back (catalog, indexes, version files, raw cache) through the public data API: traffic between the CDN and the storage is free, storage API requests are not. Local `-out` runs read and write the local tree.
 - No HTML in storage, no static site build.
 - Git holds code + `seeds.txt` + `compare.txt` only.
 
@@ -55,7 +56,7 @@ Weekly GitHub Action: crawler ──► uploads to S3-compatible object storage 
 | `/feed/<YYYY-Www>/`                                                                                          | Releases of one ISO week                                                                                                                                                      | Template only (closed weeks)                      |
 | `/feed.xml`                                                                                                  | Atom, last 1,000 releases                                                                                                                                                     | Weekly                                            |
 | `/badge/<module>.svg`                                                                                        | `deps: N` badge                                                                                                                                                               | Module release                                    |
-| `/sitemaps/index.xml`, `/sitemaps/hubs-<n>.xml`, `/sitemaps/versions-<YYYY-Www>.xml`, `/sitemaps/recent.xml` | Sitemaps (streamed from `<data-bucket>`, see §4)                                                                                                                              | Weekly (index, hubs, recent); weekly files frozen |
+| `/sitemaps/index.xml`, `/sitemaps/hubs-<n>.xml`, `/sitemaps/versions-<YYYY-Www>.xml`, `/sitemaps/recent.xml` | Sitemaps (streamed from `<bucket>`, see §4)                                                                                                                                   | Weekly (index, hubs, recent); weekly files frozen |
 | `/robots.txt`, `/404`                                                                                        | —                                                                                                                                                                             | Template                                          |
 | `/assets/*`                                                                                                  | Hashed CSS + SPA bundle                                                                                                                                                       | Deploy (new hash)                                 |
 
@@ -67,6 +68,8 @@ Weekly GitHub Action: crawler ──► uploads to S3-compatible object storage 
 | URL                                              | Content                                                                                  | Changes when                |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------- | --------------------------- |
 | `/v1/modules/<esc-module>/@v/<esc-version>.json` | Fat per-version JSON (§3)                                                                | Never (new schema ⇒ `/v2/`) |
+| `/v1/modules/<esc-module>/@v/<esc-version>.mod`  | Raw go.mod, bytes of proxy.golang.org (`text/plain`)                                     | Never                       |
+| `/v1/modules/<esc-module>/@v/<esc-version>.info` | Raw proxy `.info` (`application/json`)                                                   | Never                       |
 | `/v1/modules/<esc-module>/index.json`            | Versions list + summary rows + latest                                                    | Module release              |
 | `/v1/modules.json`                               | Catalog: every known module `[module, latest, version_count, seed, depth, last_crawled]` | Weekly                      |
 | `/v1/compare.json`                               | Curated comparison pairs (both modules computed)                                         | Weekly                      |
@@ -80,9 +83,10 @@ Weekly GitHub Action: crawler ──► uploads to S3-compatible object storage 
 - Every JSON has `{"schema":1,"license":"CC-BY-4.0","attribution":"go-mod-graph.samber.dev; advisories: OSV.dev, Go vulndb, GitHub Advisory Database",…}`.
 - CORS `Access-Control-Allow-Origin: *`.
 
-### Private bucket `<raw-bucket>`
+### Raw go.mod / .info cache
 
-- `go.mod` + `.info` cache, keyed like GOPROXY. Disposable: proxy.golang.org is source of truth.
+- `go.mod` + `.info` of every fetched version, public and immutable, stored uncompressed next to the `.json` of the same version (dependency-only versions have no `.json`). Same bucket, same `api.` host. Disposable: proxy.golang.org is source of truth.
+- Never changed: a re-upload carries identical bytes (after a cached CDN 404, the crawler fetches the file from the proxy and puts it again).
 
 ## 3. Data files
 
@@ -161,7 +165,7 @@ SPA renders ReactFlow canvas from client-side fetches: search engines see empty 
 3. No redirect from latest to version page. Hub answers 200.
 4. Unknown module ⇒ 404 (not redirect to search).
 5. No case folding: `/m/github.com/azure/x/` and `/m/github.com/Azure/x/` are different modules.
-6. `api.` host: Cloudflare Transform Rule rewrites `/v1/…` to the data bucket's public path (internal, no redirect).
+6. `api.` host: Cloudflare Transform Rule rewrites `/v1/…` to the bucket's public path (internal, no redirect).
 7. `http` ⇒ `https` (Cloudflare "Always Use HTTPS").
 
 ## 7. Cache rules, purge by tag, shedding
@@ -212,11 +216,13 @@ Every server-rendered response carries `Cache-Tag: <comma-separated tags>`. Clou
 
 ### `api.` host
 
-| Match                     | Edge TTL           | Browser                       |
-| ------------------------- | ------------------ | ----------------------------- |
-| `/v1/modules/*/@v/*.json` | 1 year (immutable) | `max-age=31536000, immutable` |
-| every other file          | 5 minutes          | `max-age=300`                 |
+| Match                                                       | Edge TTL           | Browser                       |
+| ----------------------------------------------------------- | ------------------ | ----------------------------- |
+| `/v1/modules/*/@v/*` (`.json`, `.mod`, `.info`), status 200 | 1 year (immutable) | `max-age=31536000, immutable` |
+| `/v1/modules/*/@v/*`, status 404                            | 60 s at most       | none                          |
+| every other file                                            | 5 minutes          | `max-age=300`                 |
 
+- A 404 must never stick for a year: the crawler may read a file just before it writes it.
 - Cloudflare cache rule, no purge. The weekly job waits 5 minutes after the crawl before calling reload, so every edge copy of a global file has expired and the server reads the new data.
 - Rate limiting rule (Free plan, 1 rule): per IP on `api.` host, e.g. 300 req / 10 s ⇒ block 60 s.
 - `robots.txt` on `api.`: `Disallow: /`. Plus `X-Robots-Tag: noindex` response header rule.
@@ -230,7 +236,7 @@ Every server-rendered response carries `Cache-Tag: <comma-separated tags>`. Clou
 ### Cloudflare checklist
 
 - Cache rule, main host: `/assets/*` 1 year; `/m/*/@*/` 7 days; lists 1 hour; everything else 30 days. Origin `Cache-Control` decides browser TTL.
-- Cache rule, `api.` host: `/v1/modules/*/@v/*.json` edge TTL 1 year; other files 5 minutes.
+- Cache rule, `api.` host: `/v1/modules/*/@v/*` status 200 edge TTL 1 year, status 404 at most 60 s; other files 5 minutes.
 - API token scoped Zone > Cache Purge (`CF_API_TOKEN`), plus `CF_ZONE_ID`, as CI secrets.
 - WAF custom rule blocks `/metrics` and `/internal/*` at edge.
 - Rate limiting rule on `/proxy` and `api.`.
@@ -254,8 +260,8 @@ Every server-rendered response carries `Cache-Tag: <comma-separated tags>`. Clou
 ## 9. Weekly job (GitHub Actions, cron Mon 03:00 UTC + manual)
 
 1. Walk from `seeds.txt` (depth 0), breadth-first to a fixed point: for each module (depth, then path order), proxy `@v/list` ⇒ stable versions missing from its `@index.json` (state: `v1/modules.json` + indexes, no time window). Every module found in a new graph joins the next level.
-2. MVS for new versions only (go.mod via `<raw-bucket>` cache, else proxy). Compute layout, stats, diff. Upload per-version JSON (gzip). Caps (`-max-depth`, `-max-modules`, `-max-new-versions`) stop the walk farthest depth first: modules beyond are recorded in the catalog, not computed, and the crawl stats say so.
-3. Rewrite `@index.json` of changed modules (every computed module, seed or dependency), `modules.json` (catalog), `compare.json`, `advisories.json`, `advisories.json`, `retractions.json`, `feed.json`, sitemaps. Upload only when bytes differ (compare the `sha256` object metadata).
+2. MVS for new versions only (go.mod via the raw cache next to the data, read through `api.`, else proxy). Compute layout, stats, diff. Upload per-version JSON (gzip). Caps (`-max-depth`, `-max-modules`, `-max-new-versions`) stop the walk farthest depth first: modules beyond are recorded in the catalog, not computed, and the crawl stats say so.
+3. Rewrite `@index.json` of changed modules (every computed module, seed or dependency), `modules.json` (catalog), `compare.json`, `advisories.json`, `advisories.json`, `retractions.json`, `feed.json`, sitemaps. Upload only when bytes differ (compare the `sha256` of the copy read through `api.`).
 4. Wait 5 minutes (edge TTL of the `api.` global files), then `POST /internal/reload` on server.
 5. Purge tags `latest` and `lists` through the Cloudflare API (§7).
 6. Job fails loudly on crawl/OSV/reload/purge errors, never deletes data.
@@ -350,7 +356,7 @@ Runtime:
 
 Weekly job (written as public JSON `/v1/stats/crawl-<YYYY-Www>.json` + job summary):
 
-- seeds, new versions, MVS duration p50/p95, proxy.golang.org fetches, `<raw-bucket>` cache hit ratio, OSV advisories (raw vs deduped), bytes uploaded, files skipped (same SHA1), purge status, job duration, errors.
+- seeds, new versions, MVS duration p50/p95, proxy.golang.org fetches, raw-cache hit ratio, OSV advisories (raw vs deduped), bytes uploaded, files skipped (same SHA1), purge status, job duration, errors.
 
 ### Logs
 
@@ -381,7 +387,7 @@ Weekly job (written as public JSON `/v1/stats/crawl-<YYYY-Www>.json` + job summa
 
 ## 14. Impact on open PRs
 
-- #81 `feat/crawler`: keep MVS, OSV dedupe, atomic logic. Change output: S3-compatible storage (`<data-bucket>`, `<raw-bucket>`) instead of `data/` in git; add layout + diff + global files. Drop `data/` commits.
+- #81 `feat/crawler`: keep MVS, OSV dedupe, atomic logic. Change output: S3-compatible storage (one bucket, `<bucket>`) instead of `data/` in git; add layout + diff + global files. Drop `data/` commits.
 - #82 `feat/seo-site` (Astro): replaced by Go templates in server. Reuse page designs, slug function, advisory wording, tests as spec. Close.
 - #80 `ci/weekly-crawl`: replace wrangler deploy with crawl ⇒ reload ⇒ purge by tag. Keep root `.gitignore`, `CLAUDE.md`.
 - New: `git mv proxy server`, embed `app/dist`, add SSR routes, restrict `/proxy`. Clever Cloud build: `npm ci && npm run build` in `app/`, then `go build` in `server/`.
