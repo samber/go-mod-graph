@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex, follow">
 <link rel="canonical" href="https://go-mod-graph.samber.dev/m/github.com/Azure/example-sdk/@v0.2.0/">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
-<link rel="stylesheet" href="/assets/site.553c3900.css">
+<link rel="stylesheet" href="/assets/site.dcd06a48.css">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Go Module Graph">
 <meta property="og:title" content="github.com/Azure/example-sdk v0.2.0 dependencies: 1 direct, 1 total | Go Module Graph">
@@ -44,7 +44,7 @@
 
 <h2 id="graph">Dependency graph</h2>
 <p class="muted">All 2 modules are shown.</p>
-<div class="graph-scroll" role="region" aria-label="Dependency graph of github.com/Azure/example-sdk" tabindex="0"><svg xmlns="http://www.w3.org/2000/svg" class="graph-svg" role="img" aria-labelledby="graph-title graph-desc" width="228" height="116" viewBox="-4 -4 228 116"><title id="graph-title">Dependency graph of github.com/Azure/example-sdk v0.2.0</title><desc id="graph-desc">Layered graph of github.com/Azure/example-sdk v0.2.0 and its dependencies up to depth 2: 2 modules shown of 2.</desc><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="g-arrow" d="M0 0L10 5L0 10z"/></marker></defs><g><polyline class="g-edge" points="110,28 110,80"/></g><g><g class="g-node g-root"><rect x="0" y="0" width="220" height="28"/><text x="8" y="14">github.com/Azure/example-sdk</text></g><a href="/m/example.com/dep-only/"><g class="g-node"><rect x="0" y="80" width="220" height="28"/><text x="8" y="94">example.com/dep-only</text></g></a></g></svg></div>
+<div class="graph-scroll" role="region" aria-label="Dependency graph of github.com/Azure/example-sdk" tabindex="0"><svg xmlns="http://www.w3.org/2000/svg" class="graph-svg" role="img" aria-labelledby="graph-title graph-desc" style="--w:228" viewBox="-4 -4 228 116"><title id="graph-title">Dependency graph of github.com/Azure/example-sdk v0.2.0</title><desc id="graph-desc">Layered graph of github.com/Azure/example-sdk v0.2.0 and its dependencies up to depth 2: 2 modules shown of 2.</desc><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="g-arrow" d="M0 0L10 5L0 10z"/></marker></defs><g><polyline class="g-edge" points="110,28 110,80"/></g><g><g class="g-node g-root"><rect x="0" y="0" width="220" height="28"/><text x="8" y="14">github.com/Azure/example-sdk</text></g><a href="/m/example.com/dep-only/"><g class="g-node"><rect x="0" y="80" width="220" height="28"/><text x="8" y="94">example.com/dep-only</text></g></a></g></svg></div>
 
 <h2 id="direct">Direct dependencies (1)</h2>
 <div class="table-wrap"><table class="t-deps">

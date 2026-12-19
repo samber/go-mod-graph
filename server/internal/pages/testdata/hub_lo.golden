@@ -7,7 +7,7 @@
 <meta name="description" content="github.com/samber/lo v1.1.0 depends on 2 modules directly and 6 modules in total (dependency depth 3). See the dependency graph, version history, advisories and badge.">
 <link rel="canonical" href="https://go-mod-graph.samber.dev/m/github.com/samber/lo/">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
-<link rel="stylesheet" href="/assets/site.553c3900.css">
+<link rel="stylesheet" href="/assets/site.dcd06a48.css">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Go Module Graph">
 <meta property="og:title" content="github.com/samber/lo dependencies (v1.1.0): 2 direct, 6 total | Go Module Graph">
@@ -43,7 +43,7 @@
 
 <h2 id="graph">Dependency graph</h2>
 <p class="muted">Showing 6 of 7 modules: up to 2 levels from the root, closest first. The tables below list every module.</p>
-<div class="graph-scroll" role="region" aria-label="Dependency graph of github.com/samber/lo" tabindex="0"><svg xmlns="http://www.w3.org/2000/svg" class="graph-svg" role="img" aria-labelledby="graph-title graph-desc" width="708" height="196" viewBox="-4 -4 708 196"><title id="graph-title">Dependency graph of github.com/samber/lo v1.1.0</title><desc id="graph-desc">Layered graph of github.com/samber/lo v1.1.0 and its dependencies up to depth 2: 6 modules shown of 7.</desc><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="g-arrow" d="M0 0L10 5L0 10z"/></marker></defs><g><polyline class="g-edge" points="350,28 230,80"/><polyline class="g-edge" points="350,28 470,80"/><polyline class="g-edge" points="230,108 110,160"/><polyline class="g-edge" points="230,108 350,160"/><polyline class="g-edge" points="230,108 590,160"/></g><g><g class="g-node g-root"><rect x="240" y="0" width="220" height="28"/><text x="248" y="14">github.com/samber/lo</text></g><a href="/m/github.com/Azure/example-sdk/"><g class="g-node"><rect x="120" y="80" width="220" height="28"/><text x="128" y="94">github.com/Azure/example-sdk</text></g></a><g class="g-node"><rect x="360" y="80" width="220" height="28"/><text x="368" y="94">golang.org/x/text</text></g><a href="/m/example.com/dep-only/"><g class="g-node"><rect x="0" y="160" width="220" height="28"/><text x="8" y="174">example.com/dep-only</text></g></a><g class="g-node"><rect x="240" y="160" width="220" height="28"/><text x="248" y="174">example.com/retracted</text></g><g class="g-node"><rect x="480" y="160" width="220" height="28"/><text x="488" y="174">example.com/unfixed</text></g></g></svg></div>
+<div class="graph-scroll" role="region" aria-label="Dependency graph of github.com/samber/lo" tabindex="0"><svg xmlns="http://www.w3.org/2000/svg" class="graph-svg" role="img" aria-labelledby="graph-title graph-desc" style="--w:708" viewBox="-4 -4 708 196"><title id="graph-title">Dependency graph of github.com/samber/lo v1.1.0</title><desc id="graph-desc">Layered graph of github.com/samber/lo v1.1.0 and its dependencies up to depth 2: 6 modules shown of 7.</desc><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="g-arrow" d="M0 0L10 5L0 10z"/></marker></defs><g><polyline class="g-edge" points="350,28 230,80"/><polyline class="g-edge" points="350,28 470,80"/><polyline class="g-edge" points="230,108 110,160"/><polyline class="g-edge" points="230,108 350,160"/><polyline class="g-edge" points="230,108 590,160"/></g><g><g class="g-node g-root"><rect x="240" y="0" width="220" height="28"/><text x="248" y="14">github.com/samber/lo</text></g><a href="/m/github.com/Azure/example-sdk/"><g class="g-node"><rect x="120" y="80" width="220" height="28"/><text x="128" y="94">github.com/Azure/example-sdk</text></g></a><g class="g-node"><rect x="360" y="80" width="220" height="28"/><text x="368" y="94">golang.org/x/text</text></g><a href="/m/example.com/dep-only/"><g class="g-node"><rect x="0" y="160" width="220" height="28"/><text x="8" y="174">example.com/dep-only</text></g></a><g class="g-node"><rect x="240" y="160" width="220" height="28"/><text x="248" y="174">example.com/retracted</text></g><g class="g-node"><rect x="480" y="160" width="220" height="28"/><text x="488" y="174">example.com/unfixed</text></g></g></svg></div>
 
 <h2 id="direct">Direct dependencies (2)</h2>
 <div class="table-wrap"><table class="t-deps">
@@ -82,8 +82,8 @@
 <div class="table-wrap"><table class="t-adv">
 <thead><tr><th scope="col">Advisory<th scope="col">Module<th scope="col">Version<th scope="col">Fixed in<th scope="col">Summary</thead>
 <tbody>
-<tr><td><a class="bad" href="https://pkg.go.dev/vuln/GO-2026-0001" rel="noopener">GO-2026-0001</a><br><span class="muted">CVE-2026-0001, GHSA-aaaa-bbbb-cccc</span><td>golang.org/x/text<td>v0.3.0<td>v0.3.8<td>Parsing flaw in x/text
-<tr><td><a class="bad" href="https://pkg.go.dev/vuln/GO-2026-0002" rel="noopener">GO-2026-0002</a><br><span class="muted">CVE-2026-0002</span><td>example.com/unfixed<td>v1.0.0<td>no fix yet<td>Unfixed flaw in example.com/unfixed
+<tr><td><a class="bad" href="https://pkg.go.dev/vuln/GO-2026-0001" rel="noopener">GO-2026-0001</a><br><span class="muted">CVE-2026-0001, GHSA-aaaa-bbbb-cccc</span><td>golang.org/<wbr>x/<wbr>text<td>v0.3.0<td>v0.3.8<td>Parsing flaw in x/text
+<tr><td><a class="bad" href="https://pkg.go.dev/vuln/GO-2026-0002" rel="noopener">GO-2026-0002</a><br><span class="muted">CVE-2026-0002</span><td>example.com/<wbr>unfixed<td>v1.0.0<td>no fix yet<td>Unfixed flaw in example.com/unfixed
 </tbody>
 </table></div>
 <h2 id="versions">Version history</h2>

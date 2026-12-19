@@ -13,6 +13,9 @@ import (
 const (
 	// graphMargin leaves room around the layout for arrow heads and stroke widths.
 	graphMargin = 4
+	// graphWideThreshold is 1.6x the content width (64rem = 1024px): a wider layout would shrink its
+	// 12px labels below legibility, so it keeps its natural width inside a scrolling container.
+	graphWideThreshold = 1640
 	// graphLabelPadding is the horizontal space between a node's edge and its label.
 	graphLabelPadding = 8
 	// graphCharWidth is the advance of one 12px monospace glyph, rounded up; it sizes label truncation.
@@ -72,11 +75,13 @@ func graphSVG(v *data.Version, hasPage func(module string) bool, title, desc str
 	l := v.Layout
 	var b strings.Builder
 	w, h := l.Width+2*graphMargin, l.Height+2*graphMargin
-	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" class="graph-svg" role="img" aria-labelledby="graph-title graph-desc" width="`)
-	b.WriteString(strconv.Itoa(w))
-	b.WriteString(`" height="`)
-	b.WriteString(strconv.Itoa(h))
-	b.WriteString(`" viewBox="`)
+	// No width/height attributes: the viewBox alone lets CSS fit the SVG to its container. The
+	// custom property --w carries the natural width for the CSS caps below.
+	class := "graph-svg"
+	if w > graphWideThreshold {
+		class += " g-wide" // CSS keeps the natural width; the container scrolls
+	}
+	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" class="` + class + `" role="img" aria-labelledby="graph-title graph-desc" style="--w:` + strconv.Itoa(w) + `" viewBox="`)
 	b.WriteString(strconv.Itoa(-graphMargin) + " " + strconv.Itoa(-graphMargin) + " " + strconv.Itoa(w) + " " + strconv.Itoa(h))
 	b.WriteString(`"><title id="graph-title">`)
 	b.WriteString(xmlEscape(title))

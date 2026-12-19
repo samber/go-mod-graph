@@ -44,7 +44,7 @@
 <div class="table-wrap"><table class="t-adv">
 <thead><tr><th scope="col">Advisory<th scope="col">Module<th scope="col">Version<th scope="col">Fixed in<th scope="col">Summary</thead>
 <tbody>
-{{range .Rows}}<tr><td><a class="bad" href="{{.URL}}" rel="noopener">{{.ID}}</a><td>{{if .Href}}<a href="{{.Href}}">{{.Module}}</a>{{else}}{{.Module}}{{end}}<td>{{.Version}}<td>{{if .Fixed}}{{.Fixed}}{{else}}no fix yet{{end}}<td>{{.Summary}}
+{{range .Rows}}<tr><td><a class="bad" href="{{.URL}}" rel="noopener">{{.ID}}</a><td>{{if .Href}}<a href="{{.Href}}">{{wbr .Module}}</a>{{else}}{{wbr .Module}}{{end}}<td>{{.Version}}<td>{{if .Fixed}}{{.Fixed}}{{else}}no fix yet{{end}}<td>{{.Summary}}
 {{end}}</tbody>
 </table></div>
 {{- else}}

@@ -157,7 +157,7 @@ func New(o Options) (*Handlers, error) {
 
 	h.templates = map[string]*template.Template{}
 	for _, name := range []string{"module", "compare", "top", "feed", "notfound"} {
-		t, err := template.New(name).Funcs(template.FuncMap{"last": func(i int, c []crumb) bool { return i == len(c)-1 }}).
+		t, err := template.New(name).Funcs(template.FuncMap{"wbr": wbr, "last": func(i int, c []crumb) bool { return i == len(c)-1 }}).
 			ParseFS(templateFS, "templates/base.gohtml", "templates/"+name+".gohtml")
 		if err != nil {
 			return nil, fmt.Errorf("parse template %s: %w", name, err)
@@ -436,4 +436,13 @@ func (h *Handlers) authorized(r *http.Request) bool {
 	}
 	got := sha256.Sum256([]byte(strings.TrimPrefix(auth, prefix)))
 	return subtle.ConstantTimeCompare(got[:], h.token[:]) == 1
+}
+
+// wbr escapes a module path and adds a <wbr> after each slash, the only place a path may wrap.
+func wbr(path string) template.HTML {
+	parts := strings.Split(path, "/")
+	for i, part := range parts {
+		parts[i] = template.HTMLEscapeString(part)
+	}
+	return template.HTML(strings.Join(parts, "/<wbr>")) // every part is escaped above
 }

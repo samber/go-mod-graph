@@ -709,6 +709,35 @@ func BenchmarkVersionPage(b *testing.B) {
 	}
 }
 
+func TestGraphSVGFitsItsContainer(t *testing.T) {
+	e := newEnv(t, "")
+	svg := regexp.MustCompile(`<svg[^>]*class="graph-svg[^>]*>`).FindString(e.get(versionLo).Body.String())
+	require.NotEmpty(t, svg)
+	require.Contains(t, svg, `viewBox="-4 -4 708 196"`)
+	require.Contains(t, svg, `style="--w:708"`)
+	require.NotRegexp(t, `\s(width|height)=`, svg, "size comes from the viewBox and CSS, never fixed pixels")
+	require.NotContains(t, svg, "g-wide", "a 708px layout fits the content width")
+}
+
+func TestWideGraphScrollsInsteadOfShrinking(t *testing.T) {
+	v := &data.Version{
+		Nodes:  []data.Node{{Path: "example.com/root", Version: "v1.0.0"}},
+		Layout: data.Layout{Width: 9600, Height: 108, NodeWidth: 220, NodeHeight: 28, Nodes: []data.LayoutNode{{Index: 0, X: 4690}}},
+	}
+	svg := string(pages.GraphSVGForTest(v))
+	require.Contains(t, svg, `class="graph-svg g-wide"`)
+	require.Contains(t, svg, `viewBox="-4 -4 9608 116"`)
+	require.NotRegexp(t, `<svg[^>]*\s(width|height)=`, svg)
+}
+
+func TestVersionCellsDoNotWrapAndModulesBreakAtSlashes(t *testing.T) {
+	body := newEnv(t, "").get(versionLo).Body.String()
+	require.Contains(t, body, "golang.org/<wbr>x/<wbr>text", "advisory modules wrap only after a slash")
+	css := string(newEnv(t, "").pages.CSSForTest())
+	require.Contains(t, css, ".t-adv td:nth-child(3),.t-adv td:nth-child(4)")
+	require.Contains(t, css, "white-space:nowrap")
+}
+
 func TestEveryGoldenPageIsUnderTheHTMLBudget(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join("testdata", "*.golden"))
 	require.NoError(t, err)

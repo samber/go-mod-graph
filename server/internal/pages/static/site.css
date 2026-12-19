@@ -46,10 +46,16 @@ td,th{font-variant-numeric:tabular-nums}
 /* Column roles are set per table class, not per cell: it keeps the HTML small. */
 :is(.t-deps,.t-adv,.t-shared,.t-feed,.t-top,.t-cmp,.t-hist) td{font-family:var(--mono);font-size:.85rem;overflow-wrap:anywhere}
 .t-deps :is(th,td):nth-child(4),.t-hist :is(th,td):nth-child(n+3),.t-feed :is(th,td):nth-child(4),.t-top :is(th,td):nth-child(n+4),.t-top :is(th,td):first-child{text-align:right}
+.t-deps td:nth-child(2),.t-adv td:nth-child(3),.t-adv td:nth-child(4),.t-shared td:nth-child(n+2){white-space:nowrap}
+.t-adv td:nth-child(n+3):nth-child(-n+4){min-width:6rem}
+/* Module paths contain no spaces: with overflow-wrap normal they break only at the <wbr> after a slash. */
+.t-adv td:nth-child(2){overflow-wrap:normal}
 .t-deps td:nth-child(3),.t-deps td:nth-child(5),.t-adv td:first-child,.t-adv td:nth-child(5),.t-hist td:nth-child(2),.t-feed td:nth-child(3){font-family:var(--sans);font-size:.92rem}
 .bad{color:var(--error);font-weight:600}
 .graph-scroll{overflow:auto;max-height:40rem;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg2)}
 .graph-svg,.chart-svg{display:block;font-family:var(--mono);font-size:12px}
+.graph-svg{width:100%;max-width:calc(var(--w)*1px);height:auto}
+.graph-svg.g-wide{width:calc(var(--w)*1px);max-width:none}
 .chart-svg{max-width:100%;height:auto}
 .g-edge{fill:none;stroke:var(--text3);stroke-width:1.2;marker-end:url(#arrow)}
 .g-arrow{fill:var(--text3)}
