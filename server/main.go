@@ -27,7 +27,7 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	handler, err := app.NewHandler(cfg, app.Deps{Logger: logger})
+	handler, err := app.NewHandler(cfg, app.Deps{Logger: logger, Preload: true})
 	if err != nil {
 		return err
 	}

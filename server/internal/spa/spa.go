@@ -50,6 +50,8 @@ type Handler struct {
 	files fs.FS
 	// etags maps a clean file path to its strong ETag, computed once: files are immutable per binary.
 	etags map[string]string
+	// NotFound renders unknown paths. Nil selects the plain-text http.NotFound.
+	NotFound http.Handler
 }
 
 // New indexes fsys and returns a Handler.
@@ -91,6 +93,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	etag, ok := h.etags[name]
 	if !ok {
 		httpx.Rename(r.Context(), httpx.HandlerNotFound)
+		if h.NotFound != nil {
+			h.NotFound.ServeHTTP(w, r)
+			return
+		}
 		http.NotFound(w, r)
 		return
 	}
