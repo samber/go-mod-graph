@@ -15,11 +15,6 @@ updates:
     schedule:
       interval: monthly
 
-  - package-ecosystem: gomod
-    directory: /scripts/ci/cfpurge
-    schedule:
-      interval: monthly
-
   - package-ecosystem: npm
     directory: /app
     schedule:

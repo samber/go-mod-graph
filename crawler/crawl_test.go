@@ -41,8 +41,6 @@ type env struct {
 	maxModules  int
 	concurrency int
 	compareFile string
-	purgeList   string
-	warmList    string
 }
 
 func newEnv(t *testing.T, seeds ...string) *env {
@@ -59,7 +57,7 @@ func newEnv(t *testing.T, seeds ...string) *env {
 }
 
 func (e *env) crawler(maxNew int, skipOSV bool) *Crawler {
-	cfg := Config{SeedsFile: e.seedsFile, Concurrency: cmp.Or(e.concurrency, 4), MaxNewVersions: maxNew, CompareFile: e.compareFile, MaxDepth: e.maxDepth, MaxModules: e.maxModules, SkipOSV: skipOSV, PurgeList: e.purgeList, WarmList: e.warmList}
+	cfg := Config{SeedsFile: e.seedsFile, Concurrency: cmp.Or(e.concurrency, 4), MaxNewVersions: maxNew, CompareFile: e.compareFile, MaxDepth: e.maxDepth, MaxModules: e.maxModules, SkipOSV: skipOSV}
 	var data Store = e.data
 	if e.override != nil {
 		data = e.override

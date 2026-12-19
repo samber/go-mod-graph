@@ -75,32 +75,6 @@ jobs:
           version: ${{ env.GOLANGCI_LINT_VERSION }}
           working-directory: crawler
 
-  cfpurge:
-    # Purge and warm-up tool of the weekly pipeline (scripts/ci/cfpurge).
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: scripts/ci/cfpurge/go.mod
-
-      - name: Check Go formatting
-        run: cd scripts/ci/cfpurge && test -z "$(gofmt -l .)"
-
-      - name: Vet
-        run: cd scripts/ci/cfpurge && go vet ./...
-
-      - name: Test
-        run: cd scripts/ci/cfpurge && go test -race -count=1 ./...
-
-      - name: Lint
-        uses: golangci/golangci-lint-action@v10
-        with:
-          version: ${{ env.GOLANGCI_LINT_VERSION }}
-          working-directory: scripts/ci/cfpurge
-
   app:
     runs-on: ubuntu-latest
     timeout-minutes: 15

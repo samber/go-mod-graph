@@ -157,7 +157,3 @@ Seeds, modules (total, computed, deferred by a cap, per depth), cap hit, new ver
 - `versions-<YYYY>-W<ww>.xml`: version pages released (by `time`) in that ISO week, excluding `same_as_previous`; `<lastmod>` = release time; split `-2`, `-3` past 50,000.
 - `recent.xml`: versions released in the last 90 days (release time `>= generation time - 90 days`), newest first, excluding `same_as_previous`. Past 50,000 URLs it splits like the weekly files: the first file keeps the name `recent.xml`, the rest are `recent-2.xml`, `recent-3.xml`, … (newest first). `recent.xml` always exists, possibly empty.
 - `index.xml`: sitemap index of all of the above, `<lastmod>` = newest entry of each file.
-
-## Purge and warm lists (crawler output, not part of the API)
-
-The crawler can write two plain-text files for the CDN job (`-purge-list`, `-warm-list`): the absolute URLs whose content changed during the run, and the version pages created. Every mutable object listed above is purged by its API URL when uploaded; per-version files are immutable and never listed. Site pages derived from the data (hub, badge, top, feed, sitemaps) are listed when their inputs changed, and the line `# compare-changed` flags compare pages. Details: `crawler/CLAUDE.md`.

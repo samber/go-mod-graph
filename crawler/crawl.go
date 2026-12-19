@@ -38,10 +38,7 @@ type Config struct {
 	MaxDepth       int // deepest module level computed (seeds are depth 0)
 	MaxModules     int // modules computed per run
 	SkipOSV        bool
-	SiteURL        string // base URL of the SSR pages, for sitemaps and the purge and warm lists
-	APIURL         string // public base URL of the data API, for the purge list
-	PurgeList      string // file receiving the URLs to purge from the CDN; "" = not written
-	WarmList       string // file receiving the URLs of new version pages to warm up; "" = not written
+	SiteURL        string // base URL of the SSR pages, for sitemaps
 }
 
 // Stats counts what a run did.
@@ -90,8 +87,6 @@ type Crawler struct {
 	newBudget   int // remaining new per-version files; meaningful when cfg.MaxNewVersions > 0
 	budgetEmpty bool
 
-	changes changeLog // what this run uploaded, for the purge and warm lists
-
 	failMu   sync.Mutex
 	failures []error
 }
@@ -101,9 +96,6 @@ type Crawler struct {
 func NewCrawler(cfg Config, data, raw Store, proxy *Proxy, osv *OSV, now func() time.Time) *Crawler {
 	if cfg.SiteURL == "" {
 		cfg.SiteURL = defaultSiteURL
-	}
-	if cfg.APIURL == "" {
-		cfg.APIURL = defaultAPIURL
 	}
 	m := &Metrics{}
 	return &Crawler{
@@ -183,12 +175,6 @@ func (c *Crawler) fail(err error) {
 // per-version file except the previous release of each new version (diff) and the
 // latest version of each computed module (used_by).
 func (c *Crawler) Run(ctx context.Context) (st *Stats, err error) {
-	// The lists describe what was uploaded, so they are written even when the run stops early.
-	defer func() {
-		if lerr := c.writeLists(); lerr != nil {
-			err = errors.Join(err, lerr)
-		}
-	}()
 	started := c.now()
 	st = &Stats{PerDepth: map[int]int{}}
 	seeds, err := LoadSeeds(c.cfg.SeedsFile)

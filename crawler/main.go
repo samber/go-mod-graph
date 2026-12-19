@@ -5,7 +5,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -35,11 +34,6 @@ const (
 	envMaxNewVersions = "CRAWLER_MAX_NEW_VERSIONS"
 	envMaxDepth       = "CRAWLER_MAX_DEPTH"
 	envMaxModules     = "CRAWLER_MAX_MODULES"
-
-	// Purge and warm-up lists for the CDN job, and the public API base URL they use.
-	envPurgeList = "CRAWLER_PURGE_LIST"
-	envWarmList  = "CRAWLER_WARM_LIST"
-	envAPIURL    = "CRAWLER_API_URL"
 
 	// S3-compatible storage; the first five are required to select it.
 	envEndpoint     = "S3_ENDPOINT"
@@ -134,10 +128,7 @@ func run(args []string, getenv func(string) string) error {
 	maxDepth := fs.Int("max-depth", envInt(getenv, envMaxDepth, &badEnv), "deepest module level computed, seeds are 0 (0 = unlimited; env "+envMaxDepth+")")
 	maxModules := fs.Int("max-modules", envInt(getenv, envMaxModules, &badEnv), "modules computed per run (0 = unlimited; env "+envMaxModules+")")
 	skipOSV := fs.Bool("skip-osv", false, "do not refresh advisories.json")
-	siteURL := fs.String("site-url", defaultSiteURL, "base URL of the SSR site, used in sitemaps and the purge and warm lists")
-	apiURL := fs.String("api-url", cmp.Or(getenv(envAPIURL), defaultAPIURL), "public base URL of the data API, used in the purge list (env "+envAPIURL+")")
-	purgeList := fs.String("purge-list", getenv(envPurgeList), "write the URLs whose content changed this run, one per line, for a CDN purge (env "+envPurgeList+")")
-	warmList := fs.String("warm-list", getenv(envWarmList), "write the URLs of new version pages, one per line, for a CDN warm-up (env "+envWarmList+")")
+	siteURL := fs.String("site-url", defaultSiteURL, "base URL of the SSR site, used in sitemaps")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -162,7 +153,7 @@ func run(args []string, getenv func(string) string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	cfg := Config{SeedsFile: *seeds, CompareFile: *compare, Concurrency: *concurrency, MaxNewVersions: *maxNew, MaxDepth: *maxDepth, MaxModules: *maxModules, SkipOSV: *skipOSV, SiteURL: *siteURL, APIURL: *apiURL, PurgeList: *purgeList, WarmList: *warmList}
+	cfg := Config{SeedsFile: *seeds, CompareFile: *compare, Concurrency: *concurrency, MaxNewVersions: *maxNew, MaxDepth: *maxDepth, MaxModules: *maxModules, SkipOSV: *skipOSV, SiteURL: *siteURL}
 	c := NewCrawler(cfg, data, raw, NewProxy(*proxyURL, HTTPOptions{}), NewOSV(*osvURL, HTTPOptions{}), time.Now)
 
 	start := time.Now()
