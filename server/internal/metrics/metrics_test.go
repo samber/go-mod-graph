@@ -195,6 +195,22 @@ func TestInFlightGaugeIsPerHandler(t *testing.T) {
 	assert.Contains(t, scrape(t, m), `http_requests_in_flight{handler="proxy"} 1`)
 }
 
+func TestShedCounterAndSSRInFlightGauge(t *testing.T) {
+	m := New()
+	m.Shed(httpx.HandlerTop)
+	m.Shed(httpx.HandlerTop)
+	m.Shed("invented")
+	m.SSRInFlight(2)
+	m.SSRInFlight(-1)
+
+	assert.EqualValues(t, 2, testutil.ToFloat64(m.ssrShed.WithLabelValues("top")))
+	assert.EqualValues(t, 1, testutil.ToFloat64(m.ssrShed.WithLabelValues("other")), "unknown handler collapses")
+	assert.EqualValues(t, 1, testutil.ToFloat64(m.ssrInFlight))
+	out := scrape(t, m)
+	assert.Contains(t, out, `ssr_shed_total{handler="top"} 2`)
+	assert.Contains(t, out, "ssr_inflight 1")
+}
+
 func TestHumanPageViewsAndReferrals(t *testing.T) {
 	m := New()
 	page := httpx.Observation{Handler: "spa", Method: "GET", Status: 200, Class: bots.ClassHuman, Crawler: "none", Verified: bots.VerifiedUnknown, PageType: "spa"}

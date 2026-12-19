@@ -25,10 +25,10 @@ const (
 // moduleRoute dispatches /m/<module>/ and /m/<module>/@<version>/ to their named handlers.
 func (h *Handlers) moduleRoute(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/m/")
-	hubHandler := httpx.Named(httpx.HandlerModuleHub, h.page(httpx.HandlerModuleHub, func(*http.Request) (*response, error) {
+	hubHandler := h.ssr(httpx.HandlerModuleHub, h.page(httpx.HandlerModuleHub, func(*http.Request) (*response, error) {
 		return h.hub(r, rest)
 	}))
-	versionHandler := httpx.Named(httpx.HandlerModuleVersion, h.page(httpx.HandlerModuleVersion, func(*http.Request) (*response, error) {
+	versionHandler := h.ssr(httpx.HandlerModuleVersion, h.page(httpx.HandlerModuleVersion, func(*http.Request) (*response, error) {
 		return h.versionPage(r, rest)
 	}))
 	if strings.Contains(rest, versionMarker) {
@@ -267,11 +267,14 @@ func (h *Handlers) modulePage(r *http.Request, modulePath, version string) (*res
 	if err != nil {
 		return nil, err
 	}
-	cache := cacheVersionPage
+	cache, kind := cacheVersionPage, tagVersion
 	if isHub {
-		cache = cacheDefault
+		cache, kind = cacheDefault, tagHub
 	}
-	return &response{status: http.StatusOK, contentType: htmlType, body: body, cache: cache, canonical: h.absolute(canonicalPath), noindex: noindex}, nil
+	// A version page is purgeable as "latest" while it is the latest release: it gains the
+	// "newer version available" notice once a new release exists.
+	tags := moduleTags(kind, modulePath, entry.Seed, version == ix.Latest)
+	return &response{status: http.StatusOK, contentType: htmlType, body: body, cache: cache, tags: tags, canonical: h.absolute(canonicalPath), noindex: noindex}, nil
 }
 
 func pageTypeOf(isHub bool) string {

@@ -20,7 +20,7 @@ Goal: rank go-mod-graph.samber.dev for "<module> dependencies", "<module> <versi
 Googlebot / users
    │
    ▼
-Cloudflare (Free plan: cache, Tiered Cache, rules, purge)
+Cloudflare (Free plan: cache, Tiered Cache, rules, purge by tag)
    ├── go-mod-graph.samber.dev ──► Go app `server/` (Clever Cloud, 512 MB)
    │                                 ├─ /            SPA (app/dist embedded, current UX)
    │                                 ├─ /proxy       existing GOPROXY CORS proxy
@@ -30,7 +30,7 @@ Cloudflare (Free plan: cache, Tiered Cache, rules, purge)
    └── api.go-mod-graph.samber.dev ──► public bucket `<data-bucket>` (/v1/…)
 
 Weekly GitHub Action: crawler ──► uploads to S3-compatible object storage directly (`<data-bucket>`, private `<raw-bucket>`)
-                              └─► reload server ──► purge changed URLs ──► warm them up
+                              └─► reload server ──► purge tags `latest` + `lists`
 ```
 
 - Today `go-mod-graph.samber.dev` = SPA on Vercel, proxy = separate Clever Cloud app. Target: **one Go app** (`proxy/` renamed `server/`) serving SPA + proxy + SSR pages. Vercel retired after DNS cutover.
@@ -64,17 +64,17 @@ Weekly GitHub Action: crawler ──► uploads to S3-compatible object storage 
 
 ### `api.go-mod-graph.samber.dev` (public data, never indexed)
 
-| URL                                              | Content                                 | Changes when                |
-| ------------------------------------------------ | --------------------------------------- | --------------------------- |
-| `/v1/modules/<esc-module>/@v/<esc-version>.json` | Fat per-version JSON (§3)               | Never (new schema ⇒ `/v2/`) |
-| `/v1/modules/<esc-module>/index.json`            | Versions list + summary rows + latest   | Module release              |
-| `/v1/modules.json`                                | Catalog: every known module `[module, latest, version_count, seed, depth, last_crawled]` | Weekly                      |
-| `/v1/compare.json`                               | Curated comparison pairs (both modules computed) | Weekly                      |
-| `/v1/advisories.json`                            | Global OSV advisories, deduped by alias | Weekly                      |
-| `/v1/retractions.json`                           | Global retracted versions per module    | Weekly                      |
-| `/v1/feed.json`                                  | Last 1,000 releases                     | Weekly                      |
-| `/v1/sitemaps/*.xml`                             | Prebuilt sitemap files                  | Weekly                      |
-| `/v1/LICENSE`                                    | Attribution + licenses                  | Rarely                      |
+| URL                                              | Content                                                                                  | Changes when                |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------- | --------------------------- |
+| `/v1/modules/<esc-module>/@v/<esc-version>.json` | Fat per-version JSON (§3)                                                                | Never (new schema ⇒ `/v2/`) |
+| `/v1/modules/<esc-module>/index.json`            | Versions list + summary rows + latest                                                    | Module release              |
+| `/v1/modules.json`                               | Catalog: every known module `[module, latest, version_count, seed, depth, last_crawled]` | Weekly                      |
+| `/v1/compare.json`                               | Curated comparison pairs (both modules computed)                                         | Weekly                      |
+| `/v1/advisories.json`                            | Global OSV advisories, deduped by alias                                                  | Weekly                      |
+| `/v1/retractions.json`                           | Global retracted versions per module                                                     | Weekly                      |
+| `/v1/feed.json`                                  | Last 1,000 releases                                                                      | Weekly                      |
+| `/v1/sitemaps/*.xml`                             | Prebuilt sitemap files                                                                   | Weekly                      |
+| `/v1/LICENSE`                                    | Attribution + licenses                                                                   | Rarely                      |
 
 - `<esc-*>` = `golang.org/x/mod/module` `EscapePath` / `EscapeVersion` (uppercase → `!`+lower).
 - Every JSON has `{"schema":1,"license":"CC-BY-4.0","attribution":"go-mod-graph.samber.dev; advisories: OSV.dev, Go vulndb, GitHub Advisory Database",…}`.
@@ -150,7 +150,7 @@ SPA renders ReactFlow canvas from client-side fetches: search engines see empty 
 - Sitemaps / feed.xml: streamed from `/v1/sitemaps/` (no 10M-entry index in RAM).
 - Measured: 0.49 ms render on 1 Apple M3 core ⇒ ~700–1,000 pages/s per cheap vCPU. Expected origin load (cache misses, mostly Googlebot): 5–50 req/s.
 - Deterministic output (no timestamps except data dates), so ETags stay stable.
-- Response headers: `Cache-Control` per §7, `ETag`, `Link: <canonical>; rel=canonical` mirrors HTML tag.
+- Response headers: `Cache-Control` and `Cache-Tag` per §7, `ETag`, `Link: <canonical>; rel=canonical` mirrors HTML tag.
 - Weekly reload: `POST /internal/reload` with shared secret header; reloads global files, clears LRUs.
 - Logs and metrics: see §11.
 
@@ -164,41 +164,78 @@ SPA renders ReactFlow canvas from client-side fetches: search engines see empty 
 6. `api.` host: Cloudflare Transform Rule rewrites `/v1/…` to the data bucket's public path (internal, no redirect).
 7. `http` ⇒ `https` (Cloudflare "Always Use HTTPS").
 
-## 7. Cache rules, purge, warm-up
+## 7. Cache rules, purge by tag, shedding
 
 ### Main host
 
-| Rule                               | Match                                                            | Edge TTL                                                          | Browser                       |
-| ---------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------- |
-| Hashed assets                      | `/assets/*`                                                      | 1 year                                                            | `max-age=31536000, immutable` |
-| Version pages                      | `/m/*/@*/`                                                       | 7 days + `stale-while-revalidate=604800`, `stale-if-error=604800` | `max-age=3600`                |
-| Frozen feed weeks, weekly sitemaps | `/feed/20*`, `/sitemaps/versions-*`                              | 30 days + SWR                                                     | `max-age=3600`                |
-| Everything else                    | hubs, compare, top, feed, feed.xml, badges, sitemap index/recent | 30 days, purged by URL                                            | `max-age=300`                 |
+| Rule            | Match                                           | Edge TTL                                                          | Browser                       |
+| --------------- | ----------------------------------------------- | ----------------------------------------------------------------- | ----------------------------- |
+| Hashed assets   | `/assets/*`                                     | 1 year                                                            | `max-age=31536000, immutable` |
+| Version pages   | `/m/*/@*/`                                      | 7 days + `stale-while-revalidate=604800`, `stale-if-error=604800` | `max-age=3600`                |
+| Lists           | `/top/*`, `/feed/*`, `/feed.xml`, `/sitemaps/*` | 1 hour + `stale-while-revalidate=3600`, `stale-if-error=86400`    | `max-age=300`                 |
+| Everything else | hubs, compare, badges, `/robots.txt`            | 30 days, purged by tag                                            | `max-age=300`                 |
+| HTML 404        | unknown page                                    | none (browser only)                                               | `max-age=60`                  |
 
-- Version pages never purged: advisories refresh within ≤ 7 days via TTL + SWR.
+- Lists have a short edge TTL: they change with every crawl, so a missed purge heals within 1 hour. Closed feed weeks and weekly sitemaps use the same TTL (one rule, no frozen class).
 - Cache key ignores query string, except on `/` (SPA reads it client-side, HTML identical anyway ⇒ ignore everywhere).
 - Tiered Cache (Smart) on.
 
+### Cache-Tag
+
+Every server-rendered response carries `Cache-Tag: <comma-separated tags>`. Cloudflare reads the header and strips it before visitors see it. Tags are printable ASCII, no spaces, case-insensitive, 1 to 1024 bytes each. Tags are headers only: never in the HTML body (output stays deterministic). Redirects, 5xx and shed 503 carry no tag.
+
+`<esc>` = `module.EscapePath(module)`, so `Azure` and `azure` stay distinct tags despite case-insensitivity. The `m:` tag is skipped when it would exceed 1024 bytes. `seed` comes from the `seed` flag of `modules.json`; every other module is `dependency`.
+
+| Route                                  | `Cache-Tag`                                                                     |
+| -------------------------------------- | ------------------------------------------------------------------------------- |
+| `/m/<module>/` (hub)                   | `modules,hub,latest,<seed\|dependency>,m:<esc>`                                 |
+| `/m/<module>/@<version>/`              | `modules,version,<seed\|dependency>,m:<esc>`, plus `latest` if it is the latest |
+| `/badge/<module>.svg`                  | `modules,badge,latest,m:<esc>`                                                  |
+| `/compare/<slug>/`                     | `lists,compare,latest`                                                          |
+| `/top/`, `/top/<n>/`                   | `lists,top`                                                                     |
+| `/feed/`, `/feed/<week>/`, `/feed.xml` | `lists,feed`                                                                    |
+| `/sitemaps/*`                          | `lists,sitemap`                                                                 |
+| `/robots.txt`                          | `lists`                                                                         |
+| HTML 404                               | `notfound`                                                                      |
+
+- A version page is tagged `latest` while it is the module's latest release: it gains the "A newer version is available" notice once a new release exists, so the weekly purge of `latest` refreshes it.
+- Tag names live in constants in `server/internal/pages/tags.go`; a table-driven test pins every route class. Renaming a tag breaks the purge workflow.
+
+### Purge workflow
+
+1. Weekly job (after reload): purge tags `latest` and `lists` through the Cloudflare API (`POST /zones/<zone>/purge_cache` with `{"tags":["latest","lists"]}`, `curl` in CI).
+2. Site deploy: purge the hostname `go-mod-graph.samber.dev` (`{"hosts":["go-mod-graph.samber.dev"]}`) once `/health` reports the new commit, or after 5 minutes at the latest, so a purge never refills the cache from the old instance.
+3. Dependabot commits: no purge.
+4. Manual purge workflow (`workflow_dispatch`): input a list of tags or a hostname. For one module: `m:<esc>`.
+5. Never use "Purge Everything": it empties the whole zone, including the `api.` host and hashed assets.
+6. No purge by URL list, no warm-up: Googlebot and users warm the cache, and the short list TTL bounds the cost of a cold edge.
+
 ### `api.` host
 
-| Match                | Edge TTL               | Browser                       |
-| -------------------- | ---------------------- | ----------------------------- |
-| `/v1/modules/*/@v/*` | 1 year                 | `max-age=31536000, immutable` |
-| everything else      | 30 days, purged by URL | `max-age=300`                 |
+| Match                     | Edge TTL           | Browser                       |
+| ------------------------- | ------------------ | ----------------------------- |
+| `/v1/modules/*/@v/*.json` | 1 year (immutable) | `max-age=31536000, immutable` |
+| every other file          | 5 minutes          | `max-age=300`                 |
 
+- Cloudflare cache rule, no purge. The weekly job waits 5 minutes after the crawl before calling reload, so every edge copy of a global file has expired and the server reads the new data.
 - Rate limiting rule (Free plan, 1 rule): per IP on `api.` host, e.g. 300 req / 10 s ⇒ block 60 s.
 - `robots.txt` on `api.`: `Disallow: /`. Plus `X-Robots-Tag: noindex` response header rule.
 
-### Purge by URL (weekly job)
+### Overload shedding
 
-- List = hubs, `index.json`, badges, compare pages of modules with new releases + `/top/`, `/feed/`, `/feed.xml`, `/sitemaps/index.xml`, `/sitemaps/recent.xml`, `/sitemaps/hubs-*.xml` + `api.` global files.
-- 100 URLs per request, retry on 429 with backoff. Free on all plans.
-- Template change: purge by hostname `go-mod-graph.samber.dev` (one call). `api.` cache untouched.
+- A concurrency limiter wraps the SSR handlers only (`module_hub`, `module_version`, `compare`, `top`, `feed`, `feed_week`, `feed_xml`, `badge`, `sitemap`, `robots`). `/proxy`, `/health`, `/metrics`, the SPA, `/assets` and `/internal/reload` are never shed.
+- `SSR_MAX_INFLIGHT` (default 64, > 0) requests are served at once. Above it: immediate 503, `Retry-After: 30`, `Cache-Control: no-store`, small HTML body, no `Cache-Tag`.
+- Metrics: `ssr_shed_total{handler}`, `ssr_inflight`.
 
-### Warm-up
+### Cloudflare checklist
 
-- After purge: GET every purged URL + every new version page, 20–50 req/s, from GitHub Action. Fills Tiered Cache upper tier.
-- No full warm-up of 10M pages: Googlebot warms long tail.
+- Cache rule, main host: `/assets/*` 1 year; `/m/*/@*/` 7 days; lists 1 hour; everything else 30 days. Origin `Cache-Control` decides browser TTL.
+- Cache rule, `api.` host: `/v1/modules/*/@v/*.json` edge TTL 1 year; other files 5 minutes.
+- API token scoped Zone > Cache Purge (`CF_API_TOKEN`), plus `CF_ZONE_ID`, as CI secrets.
+- WAF custom rule blocks `/metrics` and `/internal/*` at edge.
+- Rate limiting rule on `/proxy` and `api.`.
+- Tiered Cache (Smart), Always Use HTTPS, Crawler Hints on.
+- Purge only by tag or hostname. Never "Purge Everything".
 
 ## 8. Indexing
 
@@ -219,9 +256,9 @@ SPA renders ReactFlow canvas from client-side fetches: search engines see empty 
 1. Walk from `seeds.txt` (depth 0), breadth-first to a fixed point: for each module (depth, then path order), proxy `@v/list` ⇒ stable versions missing from its `@index.json` (state: `v1/modules.json` + indexes, no time window). Every module found in a new graph joins the next level.
 2. MVS for new versions only (go.mod via `<raw-bucket>` cache, else proxy). Compute layout, stats, diff. Upload per-version JSON (gzip). Caps (`-max-depth`, `-max-modules`, `-max-new-versions`) stop the walk farthest depth first: modules beyond are recorded in the catalog, not computed, and the crawl stats say so.
 3. Rewrite `@index.json` of changed modules (every computed module, seed or dependency), `modules.json` (catalog), `compare.json`, `advisories.json`, `advisories.json`, `retractions.json`, `feed.json`, sitemaps. Upload only when bytes differ (compare the `sha256` object metadata).
-4. `POST /internal/reload` on server.
-5. Purge by URL (§7), then warm-up.
-6. Job fails loudly on crawl/OSV/purge errors, never deletes data.
+4. Wait 5 minutes (edge TTL of the `api.` global files), then `POST /internal/reload` on server.
+5. Purge tags `latest` and `lists` through the Cloudflare API (§7).
+6. Job fails loudly on crawl/OSV/reload/purge errors, never deletes data.
 
 - Seeds: `seeds.txt` in git (test: 10 modules). Later from deps.dev BigQuery (manual query, never in CI).
 
@@ -272,7 +309,7 @@ Label `crawler` = normalized bot name from allowlist of ~50 names, else `other`.
 HTTP:
 
 - One middleware wraps every handler. `http_request_duration_seconds{handler, method, status_class, class}` (histogram) measures handler entry to last byte handed to the server. Buckets: 1 ms, 2.5 ms, 5 ms, 10 ms, 25 ms, 50 ms, 100 ms, 250 ms, 500 ms, 1 s, 2.5 s, 5 s, 10 s (static files answer in 1-5 ms, SSR renders in 10-250 ms, cold upstream proxy calls in 0.25-5 s).
-- `http_requests_total{handler, method, status_class, class}`, `http_requests_in_flight{handler}`, `http_response_bytes_total{handler, class}`.
+- `http_requests_total{handler, method, status_class, class}`, `http_requests_in_flight{handler}`, `http_response_bytes_total{handler, class}`, `ssr_shed_total{handler}` and `ssr_inflight` (overload shedding, §7).
 - `crawler_requests_total{crawler, class, verified, status_class}` (bots only) ⇒ crawler req/s = `rate(...[1m])` per crawler / per class. Kept apart from `http_*` so `crawler` and `verified` do not multiply the histogram series.
 - `handler` = stable name registered next to each route, never a raw path: `spa`, `asset`, `proxy`, `health`, `metrics`, `not_found`, later `module_hub`, `module_version`, `compare`, `feed`, `sitemap`, `badge`. Missing static files and unknown paths are `not_found`.
 - `method` = `GET`, `HEAD`, `OPTIONS`, `POST` or `other`. `status_class` = `2xx`, `3xx`, `4xx`, `5xx` (a panic counts as `5xx`, even after headers were sent).
@@ -313,7 +350,7 @@ Runtime:
 
 Weekly job (written as public JSON `/v1/stats/crawl-<YYYY-Www>.json` + job summary):
 
-- seeds, new versions, MVS duration p50/p95, proxy.golang.org fetches, `<raw-bucket>` cache hit ratio, OSV advisories (raw vs deduped), bytes uploaded, files skipped (same SHA1), URLs purged, purge 429s, warm-up hit/miss, job duration, errors.
+- seeds, new versions, MVS duration p50/p95, proxy.golang.org fetches, `<raw-bucket>` cache hit ratio, OSV advisories (raw vs deduped), bytes uploaded, files skipped (same SHA1), purge status, job duration, errors.
 
 ### Logs
 
@@ -346,7 +383,7 @@ Weekly job (written as public JSON `/v1/stats/crawl-<YYYY-Www>.json` + job summa
 
 - #81 `feat/crawler`: keep MVS, OSV dedupe, atomic logic. Change output: S3-compatible storage (`<data-bucket>`, `<raw-bucket>`) instead of `data/` in git; add layout + diff + global files. Drop `data/` commits.
 - #82 `feat/seo-site` (Astro): replaced by Go templates in server. Reuse page designs, slug function, advisory wording, tests as spec. Close.
-- #80 `ci/weekly-crawl`: replace wrangler deploy with crawl ⇒ reload ⇒ purge ⇒ warm-up. Keep root `.gitignore`, `CLAUDE.md`.
+- #80 `ci/weekly-crawl`: replace wrangler deploy with crawl ⇒ reload ⇒ purge by tag. Keep root `.gitignore`, `CLAUDE.md`.
 - New: `git mv proxy server`, embed `app/dist`, add SSR routes, restrict `/proxy`. Clever Cloud build: `npm ci && npm run build` in `app/`, then `go build` in `server/`.
 - Cutover: DNS `go-mod-graph.samber.dev` Vercel ⇒ Cloudflare (proxied) ⇒ Clever Cloud; then retire Vercel project + old proxy hostname (keep it redirecting 301 to new `/proxy` for one release).
 - #83 `fix/app-lint`, `fix/module-path-case`: unchanged.

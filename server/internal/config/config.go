@@ -4,6 +4,7 @@ package config
 import (
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -19,6 +20,10 @@ const (
 	// DefaultDataBaseURL is the public data API (Cloudflare in front of object storage). The server
 	// reads it over HTTPS only and holds no storage credentials.
 	DefaultDataBaseURL = "https://api.go-mod-graph.samber.dev/v1/"
+
+	// DefaultSSRMaxInflight caps concurrent SSR requests. A render takes under 1 ms plus a cached
+	// data read, so 64 absorbs crawler bursts on the single small instance while bounding memory.
+	DefaultSSRMaxInflight = 64
 )
 
 // Config holds every setting read from the environment.
@@ -36,6 +41,8 @@ type Config struct {
 	DataDir string
 	// ReloadToken (RELOAD_TOKEN) enables POST /internal/reload. Empty: the route does not exist.
 	ReloadToken string
+	// SSRMaxInflight (SSR_MAX_INFLIGHT, > 0) is the number of SSR requests served at once; more are shed with a 503.
+	SSRMaxInflight int
 }
 
 // Load builds a Config from getenv (os.Getenv in production, a map lookup in tests).
@@ -53,6 +60,15 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("DATA_BASE_URL: %w", err)
 	}
 	cfg.DataBaseURL = dataBase
+
+	cfg.SSRMaxInflight = DefaultSSRMaxInflight
+	if raw := strings.TrimSpace(getenv("SSR_MAX_INFLIGHT")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n <= 0 {
+			return Config{}, fmt.Errorf("SSR_MAX_INFLIGHT: %q must be a positive integer", raw)
+		}
+		cfg.SSRMaxInflight = n
+	}
 
 	origins := []string{DefaultProductionOrigin, DefaultDevOrigin}
 	if raw := strings.TrimSpace(getenv("TRUSTED_ORIGINS")); raw != "" {

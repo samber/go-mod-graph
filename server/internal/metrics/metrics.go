@@ -41,6 +41,8 @@ type Metrics struct {
 	crawlerRequests *prometheus.CounterVec
 	humanViews      *prometheus.CounterVec
 	referrals       *prometheus.CounterVec
+	ssrShed         *prometheus.CounterVec
+	ssrInFlight     prometheus.Gauge
 
 	proxyRequests   *prometheus.CounterVec
 	proxyRejections *prometheus.CounterVec
@@ -86,6 +88,12 @@ func New() *Metrics {
 		referrals: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "referral_visits_total", Help: "Human page views by referral source (fixed set) and page type.",
 		}, []string{"source", "page_type"}),
+		ssrShed: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "ssr_shed_total", Help: "SSR requests refused with a 503 because SSR_MAX_INFLIGHT was reached, by handler.",
+		}, []string{"handler"}),
+		ssrInFlight: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "ssr_inflight", Help: "SSR requests currently holding a concurrency slot.",
+		}),
 		proxyRequests: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "proxy_requests_total", Help: "Proxy requests by upstream host class (default|other|none) and status.",
 		}, []string{"upstream_host_class", "status"}),
@@ -109,7 +117,7 @@ func New() *Metrics {
 	}
 
 	m.Registry.MustRegister(
-		m.requests, m.duration, m.responseBytes, m.inFlight, m.crawlerRequests, m.humanViews, m.referrals,
+		m.requests, m.duration, m.responseBytes, m.inFlight, m.crawlerRequests, m.humanViews, m.referrals, m.ssrShed, m.ssrInFlight,
 		m.proxyRequests, m.proxyRejections, m.proxyDuration, m.proxyBytes,
 		// MetricsAll adds runtime/metrics series, including the GC memory-limit gauge
 		// (go_gc_gomemlimit_bytes) to compare RSS against GOMEMLIMIT.
@@ -140,6 +148,12 @@ func bound[T ~string](v T, allowed map[T]struct{}) string {
 func (m *Metrics) InFlight(handler string, delta int) {
 	m.inFlight.WithLabelValues(bound(handler, m.handlers)).Add(float64(delta))
 }
+
+// Shed implements httpx.ShedRecorder.
+func (m *Metrics) Shed(handler string) { m.ssrShed.WithLabelValues(bound(handler, m.handlers)).Inc() }
+
+// SSRInFlight implements httpx.ShedRecorder.
+func (m *Metrics) SSRInFlight(delta int) { m.ssrInFlight.Add(float64(delta)) }
 
 // Observe implements httpx.Recorder.
 func (m *Metrics) Observe(o httpx.Observation) {

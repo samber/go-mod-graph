@@ -37,7 +37,7 @@ func (h *Handlers) badge(r *http.Request) (*response, error) {
 	}
 	return &response{
 		status: http.StatusOK, contentType: svgType, body: []byte(badgeSVG(ix.Versions[pos].Total)), cache: cacheDefault,
-		canonical: h.absolute(badgePath(name)), csp: svgSecurityPolicy,
+		tags: moduleTags(tagBadge, name, false, true), canonical: h.absolute(badgePath(name)), csp: svgSecurityPolicy,
 	}, nil
 }
 
@@ -50,7 +50,7 @@ func (h *Handlers) robots(*http.Request) (*response, error) {
 		"Disallow: /internal/\n" +
 		"\n" +
 		"Sitemap: " + h.absolute("/sitemaps/index.xml") + "\n"
-	return &response{status: http.StatusOK, contentType: textType, body: []byte(body), cache: cacheDefault}, nil
+	return &response{status: http.StatusOK, contentType: textType, body: []byte(body), cache: cacheDefault, tags: tagsRobots}, nil
 }
 
 // sitemap streams /sitemaps/<file> from the data API: the files hold up to 50,000 URLs each and
@@ -72,10 +72,8 @@ func (h *Handlers) sitemap(w http.ResponseWriter, r *http.Request) {
 	hd := w.Header()
 	hd.Set("Content-Type", xmlType)
 	hd.Set("X-Content-Type-Options", "nosniff")
-	hd.Set("Cache-Control", cacheDefault)
-	if data.IsFrozenSitemap(name) {
-		hd.Set("Cache-Control", cacheFrozen)
-	}
+	hd.Set("Cache-Control", cacheList)
+	hd.Set(cacheTagHeader, tagsSitemap)
 	if st.ETag != "" {
 		hd.Set("ETag", st.ETag)
 	}

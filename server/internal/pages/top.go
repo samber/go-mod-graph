@@ -115,5 +115,5 @@ func (h *Handlers) top(r *http.Request) (*response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &response{status: http.StatusOK, contentType: htmlType, body: body, cache: cacheDefault, canonical: h.absolute(topPagePath(page))}, nil
+	return &response{status: http.StatusOK, contentType: htmlType, body: body, cache: cacheList, tags: tagsTop, canonical: h.absolute(topPagePath(page))}, nil
 }

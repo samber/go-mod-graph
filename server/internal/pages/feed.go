@@ -137,10 +137,10 @@ func rowsOf(releases []data.FeedRelease) []feedRow {
 func (h *Handlers) feedRoute(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/feed/")
 	if rest == "" {
-		httpx.Named(httpx.HandlerFeed, h.page(httpx.HandlerFeed, h.feed)).ServeHTTP(w, r)
+		h.ssr(httpx.HandlerFeed, h.page(httpx.HandlerFeed, h.feed)).ServeHTTP(w, r)
 		return
 	}
-	httpx.Named(httpx.HandlerFeedWeek, h.page(httpx.HandlerFeedWeek, func(r *http.Request) (*response, error) {
+	h.ssr(httpx.HandlerFeedWeek, h.page(httpx.HandlerFeedWeek, func(r *http.Request) (*response, error) {
 		return h.feedWeek(r, rest)
 	})).ServeHTTP(w, r)
 }
@@ -172,7 +172,7 @@ func (h *Handlers) feed(r *http.Request) (*response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &response{status: http.StatusOK, contentType: htmlType, body: body, cache: cacheDefault, canonical: h.absolute("/feed/")}, nil
+	return &response{status: http.StatusOK, contentType: htmlType, body: body, cache: cacheList, tags: tagsFeed, canonical: h.absolute("/feed/")}, nil
 }
 
 func (h *Handlers) feedWeek(r *http.Request, rest string) (*response, error) {
@@ -225,7 +225,7 @@ func (h *Handlers) feedWeek(r *http.Request, rest string) (*response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &response{status: http.StatusOK, contentType: htmlType, body: body, cache: cacheFrozen, canonical: h.absolute(path)}, nil
+	return &response{status: http.StatusOK, contentType: htmlType, body: body, cache: cacheList, tags: tagsFeed, canonical: h.absolute(path)}, nil
 }
 
 // feedXML serves the Atom feed of the last 1,000 releases.
@@ -257,5 +257,5 @@ func (h *Handlers) feedXML(r *http.Request) (*response, error) {
 		b.WriteString(`<summary>` + xmlEscape(rel.Module+" "+rel.Version+" depends on "+plural(rel.Total, "module", "modules")+" in total.") + `</summary></entry>` + "\n")
 	}
 	b.WriteString(`</feed>` + "\n")
-	return &response{status: http.StatusOK, contentType: atomType, body: []byte(b.String()), cache: cacheDefault, canonical: h.absolute("/feed.xml")}, nil
+	return &response{status: http.StatusOK, contentType: atomType, body: []byte(b.String()), cache: cacheList, tags: tagsFeed, canonical: h.absolute("/feed.xml")}, nil
 }
