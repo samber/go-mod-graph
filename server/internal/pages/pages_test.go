@@ -25,7 +25,11 @@ import (
 
 var update = flag.Bool("update", false, "rewrite golden files")
 
-const reloadToken = "test-reload-token"
+const (
+	reloadToken = "test-reload-token"
+	// maxHTMLBytes is the uncompressed HTML budget of an SEO page (spec §4 rule 7).
+	maxHTMLBytes = 100 * 1024
+)
 
 type env struct {
 	srv     *datatest.Server
@@ -144,7 +148,7 @@ func TestIndexablePagesRules(t *testing.T) {
 			for _, s := range scriptRE.FindAllString(body, -1) {
 				require.Equal(t, `<script type="application/ld+json">`, s, "client script in %s", p)
 			}
-			require.Less(t, len(body), 50*1024, "HTML budget")
+			require.Less(t, len(body), maxHTMLBytes, "HTML budget")
 			require.Len(t, h1RE.FindAllString(body, -1), 1, "exactly one <h1>")
 
 			canonical := match1(t, canonicalR, body)
@@ -702,5 +706,16 @@ func BenchmarkVersionPage(b *testing.B) {
 	for range b.N {
 		rec := httptest.NewRecorder()
 		e.handler.ServeHTTP(rec, req)
+	}
+}
+
+func TestEveryGoldenPageIsUnderTheHTMLBudget(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join("testdata", "*.golden"))
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		require.NoError(t, err)
+		require.Less(t, len(b), maxHTMLBytes, f)
 	}
 }

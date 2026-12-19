@@ -115,7 +115,7 @@ SPA renders ReactFlow canvas from client-side fetches: search engines see empty 
 4. **Inline SVG graph** (server-rendered from precomputed layout): labels are `<text>`, crawler-readable; capped size; `<title>`/`aria-label` summary. Link "Open interactive graph" ⇒ `/?mod=…&version=…`.
 5. **Unique content per page**: diff vs previous release, version history chart (inline SVG), used-by, retraction and advisory notes. No boilerplate-only pages.
 6. **Links everywhere**: breadcrumbs (home › module › version), deps link to their hub when exists, prev/next release, related comparisons. No orphan page.
-7. **Zero client JS** on these pages, no web fonts, one hashed CSS file (< 10 KB), HTML < 50 KB. LCP = text.
+7. **Zero client JS** on these pages, no web fonts, one hashed CSS file (< 10 KB), HTML < 100 KB (uncompressed; Cloudflare compresses it). LCP = text.
 8. **Head**: unique `<title>` and meta description from data, self-canonical, JSON-LD (`SoftwareSourceCode`, `BreadcrumbList`), Open Graph.
 9. **Real status codes**: 200 / 301 / 404 / 503, never 200 "not found" page.
 
