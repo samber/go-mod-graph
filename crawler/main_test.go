@@ -17,31 +17,63 @@ var fullS3Env = map[string]string{
 	envBucket: "bkt",
 }
 
+const testAPIURL = "https://api.example.test/v1/"
+
+func TestOpenStoreRejectsBadAPIURL(t *testing.T) {
+	for _, bad := range []string{"http://api.example.test/v1/", "ftp://x/v1/", "https://u:p@x/v1/", "https://x/v1/?q=1", "", "://"} {
+		_, _, err := openStore("", bad, envOf(fullS3Env))
+		require.ErrorIs(t, err, errUsage, bad)
+	}
+	for _, ok := range []string{"http://localhost:8080/v1/", "http://127.0.0.1:1/v1", "https://api.example.test/v1"} {
+		_, _, err := openStore("", ok, envOf(fullS3Env))
+		require.NoError(t, err, ok)
+	}
+}
+
+func TestOpenStoreLocalIgnoresAPIURL(t *testing.T) {
+	store, kind, err := openStore(t.TempDir(), "not a url", envOf(fullS3Env))
+	require.NoError(t, err, "local mode does no HTTP, so the API URL is never validated")
+	assert.Equal(t, "local", kind)
+	assert.IsType(t, &LocalStore{}, store)
+}
+
+func TestAPIURLFlagDefaultsFromEnv(t *testing.T) {
+	err := run([]string{"-seeds", "/nonexistent-seeds"}, envOf(map[string]string{envAPIURL: "http://127.0.0.1:1/v1/", envEndpoint: "s3.example.test", envAccessKeyID: "i", envSecretKey: "k", envBucket: "b"}))
+	require.Error(t, err)
+	require.NotErrorIs(t, err, errUsage, "a valid CRAWLER_API_URL is accepted")
+	err = run([]string{"-seeds", "x"}, envOf(map[string]string{envAPIURL: "http://evil.example/v1/", envEndpoint: "s3.example.test", envAccessKeyID: "i", envSecretKey: "k", envBucket: "b"}))
+	require.ErrorIs(t, err, errUsage)
+	err = run([]string{"-seeds", "x", "-api-url", "http://evil.example/v1/"}, envOf(map[string]string{envEndpoint: "s3.example.test", envAccessKeyID: "i", envSecretKey: "k", envBucket: "b"}))
+	require.ErrorIs(t, err, errUsage, "the flag overrides the default")
+}
+
 func TestOpenStoresLocalWhenOutGiven(t *testing.T) {
 	dir := t.TempDir()
-	store, kind, err := openStore(dir, envOf(fullS3Env))
+	store, kind, err := openStore(dir, testAPIURL, envOf(fullS3Env))
 	require.NoError(t, err)
 	assert.Equal(t, "local", kind, "-out wins over the S3 environment")
 	assert.Equal(t, filepath.Join(dir, localDataDir), store.(*LocalStore).root)
 }
 
 func TestOpenStoresLocalDefaultWithoutS3Env(t *testing.T) {
-	store, kind, err := openStore("", envOf(nil))
+	store, kind, err := openStore("", testAPIURL, envOf(nil))
 	require.NoError(t, err)
 	assert.Equal(t, "local", kind)
 	assert.Equal(t, filepath.Join(defaultOutDir, localDataDir), store.(*LocalStore).root)
 }
 
 func TestOpenStoresS3WhenS3EnvComplete(t *testing.T) {
-	store, kind, err := openStore("", envOf(fullS3Env))
+	store, kind, err := openStore("", testAPIURL, envOf(fullS3Env))
 	require.NoError(t, err)
 	assert.Equal(t, "s3", kind)
-	assert.Equal(t, "bkt", store.(*S3Store).bucket)
+	split := store.(splitStore)
+	assert.Equal(t, "bkt", split.Writer.(*S3Store).bucket)
+	assert.IsType(t, &HTTPReader{}, split.Reader, "reads never use the S3 API")
 }
 
 func TestOpenStoresPartialS3EnvIsAnErrorNotASilentLocalRun(t *testing.T) {
 	partial := map[string]string{envEndpoint: fullS3Env[envEndpoint], envAccessKeyID: "id"}
-	_, _, err := openStore("", envOf(partial))
+	_, _, err := openStore("", testAPIURL, envOf(partial))
 	require.ErrorIs(t, err, errUsage)
 	assert.Contains(t, err.Error(), envSecretKey)
 	assert.Contains(t, err.Error(), envBucket)
@@ -69,7 +101,7 @@ func TestOpenStoresS3OptionalSettings(t *testing.T) {
 	for k, v := range fullS3Env {
 		env[k] = v
 	}
-	_, kind, err := openStore("", envOf(env))
+	_, kind, err := openStore("", testAPIURL, envOf(env))
 	require.NoError(t, err)
 	assert.Equal(t, "s3", kind)
 
@@ -81,7 +113,7 @@ func TestOpenStoresS3OptionalSettings(t *testing.T) {
 		for k, v := range bad {
 			env[k] = v
 		}
-		_, _, err := openStore("", envOf(env))
+		_, _, err := openStore("", testAPIURL, envOf(env))
 		require.Error(t, err, bad)
 	}
 }

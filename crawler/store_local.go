@@ -82,7 +82,20 @@ func (s *LocalStore) Head(_ context.Context, key string) (ObjectInfo, error) {
 	return info, nil
 }
 
-// Get implements Store.
+// Exists implements Reader.
+func (s *LocalStore) Exists(ctx context.Context, key string) (bool, error) {
+	_, err := s.Head(ctx, key)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, ErrNotExist):
+		return false, nil
+	default:
+		return false, err
+	}
+}
+
+// Get implements Reader.
 func (s *LocalStore) Get(_ context.Context, key string) ([]byte, error) {
 	p, err := s.filePath(key)
 	if err != nil {
@@ -95,7 +108,7 @@ func (s *LocalStore) Get(_ context.Context, key string) ([]byte, error) {
 	return data, err
 }
 
-// Put implements Store. The sidecar is written after the body: a crash between the
+// Put implements Writer. The sidecar is written after the body: a crash between the
 // two leaves an object without sha256, which only costs one re-upload.
 func (s *LocalStore) Put(_ context.Context, key string, body []byte, opts PutOptions) error {
 	p, err := s.filePath(key)

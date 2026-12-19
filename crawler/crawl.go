@@ -97,9 +97,10 @@ func NewCrawler(cfg Config, store Store, proxy *Proxy, osv *OSV, now func() time
 		cfg.SiteURL = defaultSiteURL
 	}
 	m := &Metrics{}
+	pub := NewPublisher(store)
 	return &Crawler{
-		cfg: cfg, store: store, data: NewPublisher(store), proxy: proxy,
-		fetcher: NewFetcher(proxy, store, cfg.Concurrency, m), osv: osv, now: now, metrics: m,
+		cfg: cfg, store: store, data: pub, proxy: proxy,
+		fetcher: NewFetcher(proxy, pub, cfg.Concurrency, m), osv: osv, now: now, metrics: m,
 		built: map[pair]*VersionSummary{}, mods: map[string]*moduleState{}, newBudget: cfg.MaxNewVersions,
 	}
 }
@@ -140,7 +141,7 @@ type moduleState struct {
 	listed      bool       // the proxy listing succeeded
 	processed   bool       // considered by the walk this run
 	loaded      bool       // rows are valid: read from storage, or known empty
-	fromIndex   bool       // rows came from @index.json, not from a key listing
+	fromIndex   bool       // the module has stored state: listed versions missing from rows are checked in storage
 	rows        map[string]IndexVersion
 	prevUsedBy  [][2]string // used_by of the stored index, carried by checkpoints
 	prevUsedCnt int

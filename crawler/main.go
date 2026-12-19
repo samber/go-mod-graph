@@ -5,6 +5,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -34,7 +35,10 @@ const (
 	envMaxDepth       = "CRAWLER_MAX_DEPTH"
 	envMaxModules     = "CRAWLER_MAX_MODULES"
 
-	// S3-compatible storage; the first five are required to select it.
+	// Base URL of the public data API: every read of an S3 crawl goes through it (free CDN-to-storage traffic).
+	envAPIURL = "CRAWLER_API_URL"
+
+	// S3-compatible storage (writes only); the first four are required to select it.
 	envEndpoint     = "S3_ENDPOINT"
 	envAccessKeyID  = "S3_ACCESS_KEY_ID"
 	envSecretKey    = "S3_SECRET_ACCESS_KEY"
@@ -52,8 +56,9 @@ func main() {
 }
 
 // openStores picks the local directory when -out is given or no required S3 variable is set,
-// else the S3 bucket. A partial S3 configuration is an error: it would silently write to disk.
-func openStore(out string, getenv func(string) string) (store Store, kind string, err error) {
+// else S3: writes go to the bucket, reads to the public data API at apiURL. A partial S3 configuration is
+// an error: it would silently write to disk. Local mode reads and writes the local tree only, with no HTTP.
+func openStore(out, apiURL string, getenv func(string) string) (store Store, kind string, err error) {
 	required := []string{envEndpoint, envAccessKeyID, envSecretKey, envBucket}
 	var missing []string
 	set := 0
@@ -81,6 +86,10 @@ func openStore(out string, getenv func(string) string) (store Store, kind string
 		}
 		pathStyle = b
 	}
+	reader, err := NewHTTPReader(apiURL, HTTPOptions{})
+	if err != nil {
+		return nil, "", err
+	}
 	s3, err := NewS3Store(S3Config{
 		Endpoint: getenv(envEndpoint), Region: getenv(envRegion), AccessKeyID: getenv(envAccessKeyID), SecretAccessKey: getenv(envSecretKey),
 		Bucket: getenv(envBucket), ForcePathStyle: pathStyle, ChecksumMode: getenv(envChecksumMode),
@@ -88,7 +97,7 @@ func openStore(out string, getenv func(string) string) (store Store, kind string
 	if err != nil {
 		return nil, "", err
 	}
-	return s3, "s3", nil
+	return splitStore{Reader: reader, Writer: s3}, "s3", nil
 }
 
 // envInt reads a non-negative integer cap from the environment; unset means 0 (unlimited).
@@ -119,6 +128,7 @@ func run(args []string, getenv func(string) string) error {
 	maxDepth := fs.Int("max-depth", envInt(getenv, envMaxDepth, &badEnv), "deepest module level computed, seeds are 0 (0 = unlimited; env "+envMaxDepth+")")
 	maxModules := fs.Int("max-modules", envInt(getenv, envMaxModules, &badEnv), "modules computed per run (0 = unlimited; env "+envMaxModules+")")
 	skipOSV := fs.Bool("skip-osv", false, "do not refresh advisories.json")
+	apiURL := fs.String("api-url", cmp.Or(getenv(envAPIURL), defaultAPIURL), "data API base URL, where an S3 crawl reads (env "+envAPIURL+")")
 	siteURL := fs.String("site-url", defaultSiteURL, "base URL of the SSR site, used in sitemaps")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -135,7 +145,7 @@ func run(args []string, getenv func(string) string) error {
 		}
 	}
 
-	store, kind, err := openStore(*out, getenv)
+	store, kind, err := openStore(*out, *apiURL, getenv)
 	if err != nil {
 		return err
 	}

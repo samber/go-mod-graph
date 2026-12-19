@@ -60,10 +60,11 @@ func (g *group[K, V]) do(k K, fn func() (V, error)) (V, error) {
 
 // Fetcher serves go.mod/.info files from the store, next to the graph files, downloading and
 // persisting missing ones. Results (including errors) are memoized for the run,
-// so a module version shared by many roots is fetched once. Raw files are public and never overwritten.
+// so a module version shared by many roots is fetched once. Raw files are public and never change:
+// a re-upload (after a stale CDN 404) carries the same bytes.
 type Fetcher struct {
 	proxy   *Proxy
-	store   Store
+	pub     *Publisher
 	sem     chan struct{} // bounds concurrent proxy requests
 	metrics *Metrics
 	mods    group[pair, *GoMod]
@@ -72,8 +73,8 @@ type Fetcher struct {
 }
 
 // NewFetcher bounds proxy concurrency to concurrency requests.
-func NewFetcher(proxy *Proxy, store Store, concurrency int, m *Metrics) *Fetcher {
-	return &Fetcher{proxy: proxy, store: store, sem: make(chan struct{}, max(concurrency, 1)), metrics: m}
+func NewFetcher(proxy *Proxy, pub *Publisher, concurrency int, m *Metrics) *Fetcher {
+	return &Fetcher{proxy: proxy, pub: pub, sem: make(chan struct{}, max(concurrency, 1)), metrics: m}
 }
 
 func (f *Fetcher) acquire(ctx context.Context) error {
@@ -89,7 +90,7 @@ func (f *Fetcher) release() { <-f.sem }
 
 // cached returns the raw file for key, fetching it with get and storing it on a miss.
 func (f *Fetcher) cached(ctx context.Context, key string, opts PutOptions, get func() ([]byte, error)) ([]byte, error) {
-	data, err := f.store.Get(ctx, key)
+	data, err := f.pub.GetRaw(ctx, key)
 	if err == nil {
 		f.metrics.RawHits.Add(1)
 		return data, nil
@@ -106,8 +107,9 @@ func (f *Fetcher) cached(ctx context.Context, key string, opts PutOptions, get f
 	if err != nil {
 		return nil, err
 	}
-	// The miss was just observed and the memoized fetch runs once per key: no overwrite possible.
-	if err := f.store.Put(ctx, key, data, opts); err != nil {
+	// The memoized fetch runs once per key. A miss can be a 404 the CDN cached for a file that
+	// exists: the put then rewrites identical bytes.
+	if err := f.pub.PutRaw(ctx, key, data, opts); err != nil {
 		return nil, err
 	}
 	return data, nil

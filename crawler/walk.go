@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
-	"strings"
 
 	"golang.org/x/mod/module"
 )
@@ -251,8 +250,9 @@ func (c *Crawler) prepare(ctx context.Context, m *moduleState, st *Stats) {
 	}
 }
 
-// loadRows reads @index.json into rows. Without a usable index, the stored keys are
-// listed and their files read once to rebuild it (recovery only).
+// loadRows reads @index.json into rows. Without a usable index the module is recovered like
+// one whose index lost a write: adoptOrphans reads back each listed version's stored file.
+// The CDN cannot list keys, so the proxy's version list is the only list.
 func (c *Crawler) loadRows(ctx context.Context, m *moduleState) error {
 	key, err := indexKey(m.mod)
 	if err != nil {
@@ -263,8 +263,9 @@ func (c *Crawler) loadRows(ctx context.Context, m *moduleState) error {
 	case err == nil:
 		var doc IndexDoc
 		if jerr := json.Unmarshal(data, &doc); jerr != nil {
-			slog.Warn("index unreadable, rebuilding from stored files", "module", m.mod, "err", jerr)
-			break
+			slog.Warn("index unreadable, adopting stored versions", "module", m.mod, "err", jerr)
+			m.fromIndex, m.loaded = true, true
+			return nil
 		}
 		for _, v := range doc.Versions {
 			m.rows[v.V] = v
@@ -272,17 +273,15 @@ func (c *Crawler) loadRows(ctx context.Context, m *moduleState) error {
 		m.prevUsedBy, m.prevUsedCnt, m.fromIndex, m.loaded = doc.UsedBy, doc.UsedByCount, true, true
 		return nil
 	case errors.Is(err, ErrNotExist):
+		slog.Warn("no index: adopting stored versions", "module", m.mod)
+		m.fromIndex, m.loaded = true, true
+		return nil
 	default:
 		return err
 	}
-	if err := c.rebuildRows(ctx, m); err != nil {
-		return err
-	}
-	m.loaded = true
-	return nil
 }
 
-// adoptOrphans checks, with one HEAD each, the listed versions the index does not know:
+// adoptOrphans checks, with one HEAD (through the CDN) each, the listed versions the index does not know:
 // a stored file (upload done, index write lost in a crash) is adopted, not recomputed.
 func (c *Crawler) adoptOrphans(ctx context.Context, m *moduleState) error {
 	for _, v := range m.versions {
@@ -305,38 +304,6 @@ func (c *Crawler) adoptOrphans(ctx context.Context, m *moduleState) error {
 			return err
 		}
 		slog.Warn("adopting stored version missing from the index", "module", m.mod, "version", v)
-		m.rows[v] = rowOf(*sum)
-	}
-	return nil
-}
-
-// rebuildRows recovers rows from the stored per-version files of a module without index.
-func (c *Crawler) rebuildRows(ctx context.Context, m *moduleState) error {
-	dir, err := moduleKeyDir(m.mod)
-	if err != nil {
-		return err
-	}
-	prefix := dir + "/@v/"
-	keys, err := c.data.List(ctx, prefix)
-	if err != nil {
-		return err
-	}
-	if len(keys) > 0 {
-		slog.Warn("no usable index: rebuilding from stored files", "module", m.mod, "files", len(keys))
-	}
-	for _, k := range keys {
-		name, ok := strings.CutSuffix(strings.TrimPrefix(k, prefix), ".json")
-		if !ok {
-			continue
-		}
-		v, err := module.UnescapeVersion(name)
-		if err != nil {
-			return fmt.Errorf("unescape version in %q: %w", k, err)
-		}
-		sum, err := c.readSummary(ctx, m.mod, v)
-		if err != nil {
-			return err
-		}
 		m.rows[v] = rowOf(*sum)
 	}
 	return nil

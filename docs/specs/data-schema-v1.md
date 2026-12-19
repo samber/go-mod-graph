@@ -34,7 +34,10 @@ Binding contract between the crawler (writer) and the Go app (reader). Complemen
 - Bytes are identical to the proxy's, and never overwritten. Not part of the JSON conventions above: stored uncompressed (no `Content-Encoding`, no `sha256` metadata, no envelope).
 - Content types: `.mod` = `text/plain; charset=utf-8`, `.info` = `application/json`.
 - The cache also covers versions that are only dependencies and have no `.json` graph file: such a folder holds only the `.mod`, and sometimes the `.info` (`.info` is fetched only for versions the walk computes). A `.json` file never exists without its `.mod`.
-- Cloudflare cache rule of the data API host: `/@v/*` (`.json`, `.mod`, `.info`) gets an edge TTL of 1 year, every other file 5 minutes.
+- The crawler reads this tree through the data API itself (`CRAWLER_API_URL`, optional, default production `https://api.go-mod-graph.samber.dev/v1/`), and writes through the S3 API. A 404 means absent, and for a raw file it means "fetch from the proxy and put again" (same bytes).
+- Cloudflare cache rule of the data API host:
+  - `/@v/*` (`.json`, `.mod`, `.info`): cache status 200 only, edge TTL 1 year. Status 404: at most 60 s, never longer. Otherwise a 404 read just before a write would stick for a year.
+  - Every other file: edge TTL 5 minutes.
 
 ## Input and output
 

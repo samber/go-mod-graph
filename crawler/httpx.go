@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -59,12 +60,15 @@ type HTTPOptions struct {
 	Attempts  int
 	Backoff   time.Duration
 	Transport http.RoundTripper
+	// MaxBody caps a response body; 0 selects maxBodyBytes.
+	MaxBody int
 }
 
 type httpClient struct {
 	hc       *http.Client
 	attempts int
 	backoff  time.Duration
+	maxBody  int
 }
 
 func newHTTPClient(o HTTPOptions) *httpClient {
@@ -81,6 +85,7 @@ func newHTTPClient(o HTTPOptions) *httpClient {
 		hc:       &http.Client{Timeout: o.Timeout, Transport: o.Transport},
 		attempts: o.Attempts,
 		backoff:  o.Backoff,
+		maxBody:  cmp.Or(o.MaxBody, maxBodyBytes),
 	}
 }
 
@@ -148,12 +153,12 @@ func (c *httpClient) once(ctx context.Context, method, url string, body []byte, 
 	if resp.StatusCode != http.StatusOK {
 		return nil, parseRetryAfter(resp.Header.Get("Retry-After")), &StatusError{Code: resp.StatusCode, URL: url}
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(c.maxBody)+1))
 	if err != nil {
 		return nil, 0, err
 	}
-	if len(data) > maxBodyBytes {
-		return nil, 0, fmt.Errorf("%s: %w: body exceeds %d bytes", url, ErrMalformed, maxBodyBytes)
+	if len(data) > c.maxBody {
+		return nil, 0, fmt.Errorf("%s: %w: body exceeds %d bytes", url, ErrMalformed, c.maxBody)
 	}
 	return data, 0, nil
 }
