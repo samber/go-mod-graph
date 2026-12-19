@@ -414,6 +414,56 @@ func TestCrawlAdoptsStoredVersionMissingFromIndex(t *testing.T) {
 	assert.Len(t, after.Versions, 3)
 }
 
+// Crash recovery never looks at publish dates (the recent sitemap has a 90-day window, the crawl state has none).
+func TestCrawlCrashRecoveryHasNoTimeWindow(t *testing.T) {
+	const mod = "example.com/old"
+	e := newEnv(t, mod)
+	var list []string
+	for i := 0; i < 4; i++ {
+		v := fmt.Sprintf("v1.%d.0", i)
+		list = append(list, v)
+		e.proxy.addMod(mod, v, "1.21", fmt.Sprintf("example.com/dep%d v1.0.0", i))
+		e.proxy.addMod(fmt.Sprintf("example.com/dep%d", i), "v1.0.0", "1.21")
+		// Eleven years before the fixed clock: far outside any recency window.
+		e.proxy.setTime(mod, v, time.Date(2015, 1, 1+i, 0, 0, 0, 0, time.UTC).Format(timeLayout))
+	}
+	e.proxy.setList(mod, list...)
+	_, err := e.run(0, true)
+	require.NoError(t, err)
+
+	dir := "v1/modules/example.com/old/"
+	// Crash after the uploads of v1.1.0 and v1.2.0 but before the index write: the index only knows v1.0.0.
+	var idx IndexDoc
+	require.NoError(t, json.Unmarshal([]byte(e.read(dir+"@index.json")), &idx))
+	idx.Versions = idx.Versions[len(idx.Versions)-1:]
+	require.Equal(t, "v1.0.0", idx.Versions[0].V)
+	idx.Latest = "v1.0.0"
+	data, err := marshalCompact(idx)
+	require.NoError(t, err)
+	_, err = NewPublisher(e.data).PutMutable(context.Background(), dir+"@index.json", data, mediaJSON)
+	require.NoError(t, err)
+	// And v1.3.0 was never uploaded.
+	p := filepath.Join(e.data.root, filepath.FromSlash(dir+"@v/v1.3.0.json"))
+	require.NoError(t, os.Remove(p))
+	require.NoError(t, os.Remove(p+metaSuffix))
+	before := e.snapshot(func(rel string) bool {
+		return strings.HasSuffix(rel, "@v/v1.1.0.json") || strings.HasSuffix(rel, "@v/v1.2.0.json")
+	})
+	require.Len(t, before, 2)
+
+	st, err := e.run(0, true)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, st.VersionsWritten.Load(), "only the never-computed version is computed, however old")
+	assert.True(t, e.exists(dir+"@v/v1.3.0.json"))
+	assert.Equal(t, before, e.snapshot(func(rel string) bool {
+		return strings.HasSuffix(rel, "@v/v1.1.0.json") || strings.HasSuffix(rel, "@v/v1.2.0.json")
+	}), "stored versions are adopted, not rewritten")
+	var after IndexDoc
+	require.NoError(t, json.Unmarshal([]byte(e.read(dir+"@index.json")), &after))
+	assert.Len(t, after.Versions, 4)
+	assert.Equal(t, "v1.3.0", after.Latest)
+}
+
 // countingStore counts per-version data file reads.
 type countingStore struct {
 	Store

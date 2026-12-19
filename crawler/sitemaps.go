@@ -15,8 +15,9 @@ const (
 	defaultSiteURL = "https://go-mod-graph.samber.dev"
 	// sitemapMaxURLs is the sitemaps protocol limit per file.
 	sitemapMaxURLs = 50000
-	// recentWindow is the age limit of recent.xml entries (spec §8: last 7 days).
-	recentWindow = 7 * 24 * time.Hour
+	// recentWindow is the age limit of recent*.xml entries: 90 days keeps the
+	// "recently released" signal useful to crawlers for a quarter, a product decision.
+	recentWindow = 90 * 24 * time.Hour
 
 	sitemapKeyPrefix = dataPrefix + "sitemaps/"
 	sitemapXMLHeader = `<?xml version="1.0" encoding="UTF-8"?>` + "\n"
@@ -132,7 +133,7 @@ func buildSitemaps(site string, now time.Time, hubs []hubEntry, versions []relea
 		u := sitemapURL{Loc: pageURL(site, v.Module, v.V), Time: v.Time}
 		wk := isoWeekLabel(t)
 		byWeek[wk] = append(byWeek[wk], u)
-		if v.Time > cutoff {
+		if v.Time >= cutoff {
 			recent = append(recent, u)
 		}
 	}
@@ -164,11 +165,15 @@ func buildSitemaps(site string, now time.Time, hubs []hubEntry, versions []relea
 		}
 		return recent[i].Loc < recent[j].Loc
 	})
-	// recent.xml is one file: the 7-day window never approaches the 50,000 URL limit; truncate defensively.
-	if len(recent) > sitemapMaxURLs {
-		recent = recent[:sitemapMaxURLs]
+	// The 90-day window can exceed the URL limit at scale: first file keeps the
+	// name recent.xml, overflow goes to recent-2.xml, recent-3.xml (newest first).
+	for n, chunk := range chunkURLs(recent) {
+		name := "recent.xml"
+		if n > 0 {
+			name = fmt.Sprintf("recent-%d.xml", n+1)
+		}
+		files = append(files, sitemapFile{Name: name, Data: renderURLSet(chunk), Lastmod: newest(chunk)})
 	}
-	files = append(files, sitemapFile{Name: "recent.xml", Data: renderURLSet(recent), Lastmod: newest(recent)})
 
 	files = append(files, sitemapFile{Name: "index.xml", Data: renderIndex(site, files)})
 	return files, nil

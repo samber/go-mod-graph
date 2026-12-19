@@ -125,7 +125,7 @@ func TestSitemapsSplitAt50000(t *testing.T) {
 	for i := range hubs {
 		hubs[i] = hubEntry{fmt.Sprintf("example.com/m%06d", i), week}
 	}
-	files, err := buildSitemaps(testSite, time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC), hubs, versions)
+	files, err := buildSitemaps(testSite, time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), hubs, versions)
 	require.NoError(t, err)
 
 	for _, tc := range []struct {
@@ -171,19 +171,62 @@ func TestSitemapsExactly50000IsOneFile(t *testing.T) {
 }
 
 func TestSitemapsRecentWindow(t *testing.T) {
-	now := time.Date(2024, 3, 10, 12, 0, 0, 0, time.UTC)
+	now := time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC)
+	ago := func(days int, extra time.Duration) string {
+		return now.AddDate(0, 0, -days).Add(extra).Format(timeLayout)
+	}
 	versions := []release{
-		summary("example.com/a", "v1.0.0", "2024-03-03T11:59:59Z", nil), // just over 7 days
-		summary("example.com/b", "v1.0.0", "2024-03-03T12:00:01Z", nil), // inside
-		summary("example.com/c", "v1.0.0", "2024-03-10T11:00:00Z", nil),
+		summary("example.com/d91", "v1.0.0", ago(91, 0), nil),
+		summary("example.com/d90-1s", "v1.0.0", ago(90, -time.Second), nil), // 1s past the window
+		summary("example.com/d90", "v1.0.0", ago(90, 0), nil),               // exactly 90 days: inside
+		summary("example.com/d89", "v1.0.0", ago(89, 0), nil),
+		summary("example.com/d1", "v1.0.0", ago(1, 0), nil),
 	}
 	files, err := buildSitemaps(testSite, now, nil, versions)
 	require.NoError(t, err)
 	recent, ok := findFile(files, "recent.xml")
 	require.True(t, ok)
-	got := parseURLSet(t, recent)
-	require.Len(t, got.URLs, 2)
-	assert.Equal(t, testSite+"/m/example.com/c/@v1.0.0/", got.URLs[0].Loc, "newest first")
+	var locs []string
+	for _, u := range parseURLSet(t, recent).URLs {
+		locs = append(locs, u.Loc)
+	}
+	assert.Equal(t, []string{
+		testSite + "/m/example.com/d1/@v1.0.0/",
+		testSite + "/m/example.com/d89/@v1.0.0/",
+		testSite + "/m/example.com/d90/@v1.0.0/",
+	}, locs, "89 and 90 days in, 91 days out, newest first")
+}
+
+func TestSitemapsRecentSplitsAt50000(t *testing.T) {
+	now := time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC)
+	n := sitemapMaxURLs + 3
+	versions := make([]release, n)
+	for i := range versions {
+		// Distinct seconds keep the newest-first order total: module i is the i-th oldest.
+		ts := now.AddDate(0, 0, -30).Add(time.Duration(i) * time.Second).Format(timeLayout)
+		versions[i] = summary(fmt.Sprintf("example.com/m%06d", i), "v1.0.0", ts, nil)
+	}
+	files, err := buildSitemaps(testSite, now, nil, versions)
+	require.NoError(t, err)
+	first, ok := findFile(files, "recent.xml")
+	require.True(t, ok)
+	second, ok := findFile(files, "recent-2.xml")
+	require.True(t, ok)
+	_, ok = findFile(files, "recent-3.xml")
+	assert.False(t, ok)
+	a, b := parseURLSet(t, first), parseURLSet(t, second)
+	assert.Len(t, a.URLs, sitemapMaxURLs)
+	assert.Len(t, b.URLs, 3)
+	assert.Contains(t, a.URLs[0].Loc, fmt.Sprintf("m%06d", n-1), "newest first")
+	assert.Contains(t, b.URLs[2].Loc, "m000000", "oldest last")
+	var idx parsedIndex
+	require.NoError(t, xml.Unmarshal(files[len(files)-1].Data, &idx))
+	var locs []string
+	for _, s := range idx.Sitemaps {
+		locs = append(locs, s.Loc)
+	}
+	assert.Contains(t, locs, testSite+"/sitemaps/recent.xml")
+	assert.Contains(t, locs, testSite+"/sitemaps/recent-2.xml")
 }
 
 func TestSitemapsEmptyStillHasRecentAndIndex(t *testing.T) {

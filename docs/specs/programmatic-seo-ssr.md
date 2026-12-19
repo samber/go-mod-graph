@@ -193,7 +193,7 @@ SPA renders ReactFlow canvas from client-side fetches: search engines see empty 
 ## 8. Indexing
 
 - Sitemaps with accurate `<lastmod>` (release time for versions, last release for hubs). No `changefreq`/`priority`.
-- Weekly version sitemaps (`versions-YYYY-Www.xml`, ≤ 50k URLs each, split `-2`, `-3` if needed) + `recent.xml` (last 7 days).
+- Weekly version sitemaps (`versions-YYYY-Www.xml`, ≤ 50k URLs each, split `-2`, `-3` if needed) + `recent.xml` (last 90 days; split `recent-2.xml`, `recent-3.xml` past 50k URLs).
 - `/feed.xml` (Atom) submitted in Search Console as sitemap.
 - Cloudflare Crawler Hints on (IndexNow for Bing/Yandex).
 - No `crawl-delay`. Crawl rate follows response time + zero 5xx.

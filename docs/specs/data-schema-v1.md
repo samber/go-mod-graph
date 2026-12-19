@@ -23,7 +23,7 @@ Binding contract between the crawler (writer) and the Go app (reader). Complemen
 | `/v1/feed.json` | Weekly |
 | `/v1/stats/crawl-<YYYY>-W<ww>.json` | Written once per run |
 | `/v1/state/modules.json` | Crawler state, not part of the contract: readers must ignore it |
-| `/v1/sitemaps/index.xml`, `/v1/sitemaps/hubs-<n>.xml`, `/v1/sitemaps/versions-<YYYY>-W<ww>[-<k>].xml`, `/v1/sitemaps/recent.xml` | Weekly (`versions-*` frozen once their week is over) |
+| `/v1/sitemaps/index.xml`, `/v1/sitemaps/hubs-<n>.xml`, `/v1/sitemaps/versions-<YYYY>-W<ww>[-<k>].xml`, `/v1/sitemaps/recent[-<k>].xml` | Weekly (`versions-*` frozen once their week is over) |
 
 Note: spec §2 says `index.json`; v1 uses `@index.json` to rule out any collision with a module path element.
 
@@ -121,5 +121,5 @@ Seeds, new versions, MVS duration p50/p95 (ms), proxy fetches, raw-cache hit rat
 - Standard sitemaps protocol, URLs on `https://go-mod-graph.samber.dev`.
 - `hubs-<n>.xml`: `/m/<module>/` for every root, `<lastmod>` = time of latest version; ≤ 50,000 URLs per file.
 - `versions-<YYYY>-W<ww>.xml`: version pages released (by `time`) in that ISO week, excluding `same_as_previous`; `<lastmod>` = release time; split `-2`, `-3` past 50,000.
-- `recent.xml`: versions released in the last 7 days.
+- `recent.xml`: versions released in the last 90 days (release time `>= generation time - 90 days`), newest first, excluding `same_as_previous`. Past 50,000 URLs it splits like the weekly files: the first file keeps the name `recent.xml`, the rest are `recent-2.xml`, `recent-3.xml`, … (newest first). `recent.xml` always exists, possibly empty.
 - `index.xml`: sitemap index of all of the above, `<lastmod>` = newest entry of each file.

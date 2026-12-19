@@ -1,7 +1,7 @@
 -- Top Go modules by number of distinct dependent modules (deps.dev public dataset).
 -- Run manually in the BigQuery console or with `bq query --use_legacy_sql=false < scripts/top-seeds.sql`.
 -- Never run from CI. Scans a large view: check the dry-run estimate first.
--- Paste the `module` column, in order, into data/seeds.txt.
+-- Paste the `module` column, in order, into crawler/seeds.txt.
 SELECT
   Name AS module,
   -- Distinct dependent packages, counted on their latest resolved release only,
