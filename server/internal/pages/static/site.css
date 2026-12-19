@@ -51,8 +51,10 @@ caption{text-align:left;padding:.75rem .875rem;color:var(--text-3);font-size:.81
 /* Column roles are set per table class, not per cell: it keeps the HTML small. */
 :is(.t-deps,.t-adv,.t-shared,.t-feed,.t-top,.t-cmp,.t-hist) td{font-family:var(--mono);font-size:.8125rem;overflow-wrap:anywhere}
 .t-deps :is(th,td):nth-child(4),.t-hist :is(th,td):nth-child(n+3),.t-feed :is(th,td):nth-child(4),.t-top :is(th,td):nth-child(n+4),.t-top :is(th,td):first-child{text-align:right}
-.t-deps td:nth-child(2),.t-shared td:nth-child(n+2){white-space:nowrap}
-/* Advisories: ID and Fixed in shrink to their content (width:1%), Summary takes the remaining width. */
+.t-deps td:is(:nth-child(2),:nth-child(3)),.t-shared td:nth-child(n+2){white-space:nowrap}
+/* Module paths keep their full width: break-word splits them only when they cannot fit at all. */
+.t-deps td:first-child{overflow-wrap:break-word}
+/* Advisories: ID, Version and Fixed in shrink to their content (width:1%), Summary takes the remaining width. */
 .t-adv :is(th,td):is(:nth-child(1),:nth-child(3),:nth-child(4)){width:1%}
 .t-adv td:is(:nth-child(3),:nth-child(4)),.t-adv td:first-child a{white-space:nowrap}
 .t-adv td:nth-child(5){min-width:16rem}
