@@ -11,6 +11,7 @@ import {
   flattenDependencyTree,
 } from '../services/goProxy';
 import type { DependencyNode } from '../services/types';
+import { parseModuleInput } from './parseModuleInput';
 import dagre from '@dagrejs/dagre';
 import { usePostHog } from '@posthog/react';
 
@@ -143,10 +144,7 @@ export function useModuleGraph({ proxyUrl, includeWeights }: UseModuleGraphOptio
 
     try {
       // Parse module input to extract path and release
-      const withoutProtocol = moduleInput.replace(/^https?:\/\//, '');
-      const match = withoutProtocol.match(/^(.+?)(?:@(.+))?$/);
-      const path = match ? match[1].trim().toLowerCase() : withoutProtocol.trim().toLowerCase();
-      const release = match?.[2] || null;
+      const { path, release } = parseModuleInput(moduleInput);
 
       // Use selected version from selector if no version in input
       const finalVersion = release || selectedRelease || undefined;
