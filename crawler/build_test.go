@@ -52,12 +52,14 @@ func vs(mod, version, ts string, direct, total, depth int, prev *string, added b
 	return VersionSummary{Module: mod, Version: version, Time: ts, Stats: GraphStats{Direct: direct, Total: total, Depth: depth}, Diff: d}
 }
 
+func rel(v VersionSummary) release { return release{Module: v.Module, IndexVersion: rowOf(v)} }
+
 func TestBuildIndexSortsDescendingAndFlagsSame(t *testing.T) {
 	p := "v1.0.0"
-	doc := buildIndex("example.com/m", []VersionSummary{
-		vs("example.com/m", "v1.0.0", "2024-01-01T00:00:00Z", 1, 2, 2, nil, false),
-		vs("example.com/m", "v1.10.0", "2024-03-01T00:00:00Z", 3, 4, 2, &p, true),
-		vs("example.com/m", "v1.2.0", "2024-02-01T00:00:00Z", 1, 2, 2, &p, false),
+	doc := buildIndex("example.com/m", []IndexVersion{
+		rowOf(vs("example.com/m", "v1.0.0", "2024-01-01T00:00:00Z", 1, 2, 2, nil, false)),
+		rowOf(vs("example.com/m", "v1.10.0", "2024-03-01T00:00:00Z", 3, 4, 2, &p, true)),
+		rowOf(vs("example.com/m", "v1.2.0", "2024-02-01T00:00:00Z", 1, 2, 2, &p, false)),
 	}, nil)
 	assert.Equal(t, "v1.10.0", doc.Latest, "semver, not lexical")
 	var order []string
@@ -87,10 +89,10 @@ func TestBuildUsedByUsesLatestOfEachRootSorted(t *testing.T) {
 }
 
 func TestBuildFeedLimitAndOrder(t *testing.T) {
-	var all []VersionSummary
+	var all []release
 	for i := 0; i < feedSize+10; i++ {
 		ts := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(i) * time.Hour).Format(timeLayout)
-		all = append(all, vs(fmt.Sprintf("example.com/m%d", i), "v1.0.0", ts, 0, i, 0, nil, false))
+		all = append(all, rel(vs(fmt.Sprintf("example.com/m%d", i), "v1.0.0", ts, 0, i, 0, nil, false)))
 	}
 	feed := buildFeed(time.Date(2026, 12, 21, 3, 30, 0, 0, time.UTC), all)
 	require.Len(t, feed.Releases, feedSize)
@@ -102,10 +104,10 @@ func TestBuildFeedLimitAndOrder(t *testing.T) {
 
 func TestBuildFeedTieBreak(t *testing.T) {
 	ts := "2024-01-01T00:00:00Z"
-	feed := buildFeed(time.Now(), []VersionSummary{
-		vs("example.com/b", "v1.0.0", ts, 0, 0, 0, nil, false),
-		vs("example.com/a", "v1.0.0", ts, 0, 0, 0, nil, false),
-		vs("example.com/a", "v1.1.0", ts, 0, 0, 0, nil, false),
+	feed := buildFeed(time.Now(), []release{
+		rel(vs("example.com/b", "v1.0.0", ts, 0, 0, 0, nil, false)),
+		rel(vs("example.com/a", "v1.0.0", ts, 0, 0, 0, nil, false)),
+		rel(vs("example.com/a", "v1.1.0", ts, 0, 0, 0, nil, false)),
 	})
 	var got []string
 	for _, r := range feed.Releases {

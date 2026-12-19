@@ -70,23 +70,34 @@ func requiresOf(root *GoMod) []Require {
 	return out
 }
 
-// buildIndex assembles @index.json from the crawled versions of one module.
-func buildIndex(mod string, versions []VersionSummary, usedBy [][2]string) IndexDoc {
-	sorted := append([]VersionSummary(nil), versions...)
-	sort.Slice(sorted, func(i, j int) bool { return higher(sorted[i].Version, sorted[j].Version) })
-	doc := IndexDoc{Envelope: newEnvelope(), Module: mod, Versions: []IndexVersion{}, UsedBy: usedBy}
+// release is a crawled version of a root module, as listed in the feed and sitemaps.
+type release struct {
+	Module string
+	IndexVersion
+}
+
+// rowOf is the index row of a stored version. A first release has nothing to be
+// the same as, so it is never same_as_previous and stays indexable.
+func rowOf(v VersionSummary) IndexVersion {
+	return IndexVersion{
+		V: v.Version, Time: v.Time, Direct: v.Stats.Direct, Total: v.Stats.Total, Depth: v.Stats.Depth,
+		SameAsPrevious: v.Diff.Previous != nil && v.Diff.Empty(),
+	}
+}
+
+// buildIndex assembles @index.json from the crawled versions (rows) of one module.
+func buildIndex(mod string, rows []IndexVersion, usedBy [][2]string) IndexDoc {
+	sorted := append([]IndexVersion(nil), rows...)
+	sort.Slice(sorted, func(i, j int) bool { return higher(sorted[i].V, sorted[j].V) })
+	doc := IndexDoc{Envelope: newEnvelope(), Module: mod, Versions: sorted, UsedBy: usedBy}
+	if doc.Versions == nil {
+		doc.Versions = []IndexVersion{}
+	}
 	if doc.UsedBy == nil {
 		doc.UsedBy = [][2]string{}
 	}
-	for _, v := range sorted {
-		doc.Versions = append(doc.Versions, IndexVersion{
-			V: v.Version, Time: v.Time, Direct: v.Stats.Direct, Total: v.Stats.Total, Depth: v.Stats.Depth,
-			// A first release has nothing to be the same as: it stays indexable.
-			SameAsPrevious: v.Diff.Previous != nil && v.Diff.Empty(),
-		})
-	}
 	if len(sorted) > 0 {
-		doc.Latest = sorted[0].Version
+		doc.Latest = sorted[0].V
 	}
 	return doc
 }
@@ -112,8 +123,8 @@ func buildUsedBy(latest map[string]VersionSummary) map[string][][2]string {
 }
 
 // buildFeed lists the most recent releases, newest first (ties: module, then semver descending).
-func buildFeed(now time.Time, all []VersionSummary) FeedDoc {
-	sorted := append([]VersionSummary(nil), all...)
+func buildFeed(now time.Time, all []release) FeedDoc {
+	sorted := append([]release(nil), all...)
 	sort.Slice(sorted, func(i, j int) bool {
 		a, b := sorted[i], sorted[j]
 		if a.Time != b.Time {
@@ -122,14 +133,14 @@ func buildFeed(now time.Time, all []VersionSummary) FeedDoc {
 		if a.Module != b.Module {
 			return a.Module < b.Module
 		}
-		return higher(a.Version, b.Version)
+		return higher(a.V, b.V)
 	})
 	if len(sorted) > feedSize {
 		sorted = sorted[:feedSize]
 	}
 	doc := FeedDoc{Envelope: newEnvelope(), Generated: now.UTC().Format(timeLayout), Releases: []FeedRelease{}}
 	for _, v := range sorted {
-		doc.Releases = append(doc.Releases, FeedRelease{Module: v.Module, Version: v.Version, Time: v.Time, Total: v.Stats.Total})
+		doc.Releases = append(doc.Releases, FeedRelease{Module: v.Module, Version: v.V, Time: v.Time, Total: v.Total})
 	}
 	return doc
 }

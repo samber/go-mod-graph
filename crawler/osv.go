@@ -45,7 +45,7 @@ type osvPackage struct {
 
 type osvQuery struct {
 	Package   osvPackage `json:"package"`
-	Version   string     `json:"version"`
+	Version   string     `json:"version,omitempty"` // empty: every version of the package
 	PageToken string     `json:"page_token,omitempty"`
 }
 

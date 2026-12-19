@@ -34,7 +34,11 @@ Run all before commit:
 
 ## Behavior
 
-- New versions only: a version whose per-version file exists (HEAD) is never recomputed or rewritten.
+- Crawl state = each seed's `@index.json` (versions, time, stats, `same_as_previous`). A version listed there is never recomputed or rewritten.
+- Per-version reads per run: the previous release of each new version (diff) and the latest version of each seed (used_by). Never every stored file: cost is O(new versions + seeds).
+- Index missing or unreadable: list the `@v/` keys and read those files once to rebuild it (recovery only). A listed version absent from the index gets one HEAD; a stored file is adopted, not recomputed.
+- `v1/state/modules.json`: crawler state, sorted set of every module seen as a node. Drives OSV and retraction queries without reading old files. Lost: rebuilt once from stored files.
+- A seed whose proxy listing fails keeps its stored releases in feed and sitemaps.
 - Immutable objects (per-version files): upload only if absent. Mutable (index, advisories, retractions, feed, sitemaps, stats): upload only if `sha256` metadata differs.
 - Every data object: gzip, `Content-Encoding: gzip`, `sha256` metadata of the plain bytes. Gzip is deterministic.
 - Raw cache (`<esc-module>/@v/<esc-version>.mod|.info`): raw bucket first, proxy.golang.org on miss, never overwritten.
@@ -42,12 +46,12 @@ Run all before commit:
 - Diff: previous release of the same semver major, latest by proxy publish time strictly before this one. A transient `.info` failure aborts the version (no wrong diff frozen); retried next run.
 - A transient fetch error (5xx, timeout, 429 after retries) writes no per-version file. A permanent one (404, 410, malformed go.mod) goes into `errors`.
 - Layout: ranks = depth, max depth 2, max 40 per rank, `truncated` when anything is dropped. Nodes unreachable through selected edges (their requirer lost the selection) get depth = deepest + 1.
-- Advisories: OSV queried per (module, version) of every node; GO-/GHSA- alias groups deduped globally (smallest `GO-` id, else smallest); withdrawn dropped. `last_affected` ranges become unfixed (`""`), since the schema has no inclusive bound.
+- Advisories: OSV queried per module (no version: all advisories of the package) for every module in the set; GO-/GHSA- alias groups deduped globally (smallest `GO-` id, else smallest); withdrawn dropped. `last_affected` ranges become unfixed (`""`), since the schema has no inclusive bound.
 - Retractions: `retract` of the `@latest` go.mod of every node module. A transient failure keeps the old file and fails the run.
 - OSV/retraction failure never deletes or truncates the published file; the run fails after publishing everything else.
 - `same_as_previous` = has a previous release and empty diff. Those versions are left out of sitemaps.
 - A crash may leave a stray `.tmp-*` file in a local store. The crawler deletes them at startup (logged).
-- Scaling limit: each run reads back every stored per-version file of the seeds (index, used_by, OSV pairs). Fine for thousands of versions; add a summary store before 100k+.
+- Scaling limit: index and feed rows of all seeds are held in memory; `@index.json` of one module grows with its versions.
 
 ## S3 client choice
 
@@ -70,6 +74,7 @@ Run all before commit:
 - `main.go` flags, env, store selection. `crawl.go` orchestration. `mvs.go` resolver. `fetcher.go` raw-cache-backed go.mod/.info source.
 - `storage.go` Store interface, keys, `Publisher` (gzip, sha256, skip rules). `store_local.go`, `store_s3.go` implementations.
 - `schema.go` wire types (field order = key order). `build.go` per-version/index/feed assembly. `layout.go` depth, layout, previous release, diff.
+- Tests: `TestCrawlOneNewVersionReadsOnlyConstantPerVersionFiles` counts per-version reads through a wrapping store.
 - `advisories.go`, `dedupe.go`, `osv.go` OSV. `retractions.go`. `sitemaps.go`. `stats.go` counters and crawl stats file.
 - `proxy.go` GOPROXY client. `httpx.go` retry/backoff.
 - Tests: `fakes3_test.go` in-process S3, `golden_test.go` + `testdata/golden/` byte-exact files and determinism.

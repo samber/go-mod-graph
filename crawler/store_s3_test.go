@@ -37,6 +37,31 @@ func TestS3PutHeadGetRoundTrip(t *testing.T) {
 	assert.Equal(t, "body", string(got))
 }
 
+func TestS3ListByPrefix(t *testing.T) {
+	f := newFakeS3(t, testBucket)
+	s := newTestS3(t, f, 1)
+	ctx := context.Background()
+	for _, k := range []string{"m/a/@v/v1.json", "m/a/@v/v2.json", "m/b/@v/v1.json"} {
+		require.NoError(t, s.Put(ctx, k, []byte("x"), PutOptions{}))
+	}
+	got, err := s.List(ctx, "m/a/@v/")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"m/a/@v/v1.json", "m/a/@v/v2.json"}, got)
+	got, err = s.List(ctx, "nothing/")
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
+
+func TestS3ListForbidden(t *testing.T) {
+	f := newFakeS3(t, testBucket)
+	f.hook = func(w http.ResponseWriter, r *http.Request) bool {
+		f.s3Error(w, http.StatusForbidden, "AccessDenied")
+		return true
+	}
+	_, err := newTestS3(t, f, 1).List(context.Background(), "m/")
+	require.Error(t, err)
+}
+
 func TestS3MissingIsErrNotExist(t *testing.T) {
 	f := newFakeS3(t, testBucket)
 	s := newTestS3(t, f, 1)

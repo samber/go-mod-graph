@@ -63,6 +63,23 @@ func TestLocalStoreRoundTripWithMetadata(t *testing.T) {
 	assert.Equal(t, os.FileMode(fileMode), fi.Mode().Perm())
 }
 
+func TestLocalStoreListSkipsSidecarsAndTemps(t *testing.T) {
+	s := NewLocalStore(t.TempDir())
+	ctx := context.Background()
+	require.NoError(t, s.Put(ctx, "m/a/@v/v1.json", []byte("x"), PutOptions{ContentType: mediaJSON}))
+	require.NoError(t, s.Put(ctx, "m/a/@v/v2.json", []byte("x"), PutOptions{}))
+	require.NoError(t, s.Put(ctx, "m/b/@v/v1.json", []byte("x"), PutOptions{}))
+	require.NoError(t, writeFileAll(filepath.Join(s.root, "m", "a", "@v", tmpPrefix+"1"), "partial"))
+	got, err := s.List(ctx, "m/a/@v/")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"m/a/@v/v1.json", "m/a/@v/v2.json"}, got)
+	got, err = s.List(ctx, "absent/")
+	require.NoError(t, err)
+	assert.Empty(t, got)
+	_, err = s.List(ctx, "m/a")
+	require.Error(t, err, "prefix must end with /")
+}
+
 func TestLocalStoreMissingIsErrNotExist(t *testing.T) {
 	s := NewLocalStore(t.TempDir())
 	_, err := s.Head(context.Background(), "nope")

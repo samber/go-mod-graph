@@ -22,6 +22,8 @@ import (
 
 const (
 	fileGoMod = "go.mod"
+	// modulesKey holds the set of modules seen in crawled graphs (crawler state, see ModulesDoc).
+	modulesKey = dataPrefix + "state/modules.json"
 	// ratioPrecision rounds the cache hit ratio to 4 decimals so stats files stay readable.
 	ratioPrecision = 10000.0
 )
@@ -68,6 +70,9 @@ type Crawler struct {
 	times     group[pair, []timedVersion] // key: module, semver major
 	summaries group[pair, *VersionSummary]
 
+	rowsMu sync.Mutex // guards seedState.rows and built once builds start
+	built  map[pair]*VersionSummary
+
 	failMu   sync.Mutex
 	failures []error
 }
@@ -82,6 +87,7 @@ func NewCrawler(cfg Config, data, raw Store, proxy *Proxy, osv *OSV, now func() 
 	return &Crawler{
 		cfg: cfg, dataStore: data, rawStore: raw, data: NewPublisher(data), proxy: proxy,
 		fetcher: NewFetcher(proxy, raw, cfg.Concurrency, m), osv: osv, now: now, metrics: m,
+		built: map[pair]*VersionSummary{},
 	}
 }
 
@@ -111,10 +117,13 @@ func LoadSeeds(path string) ([]string, error) {
 	return seeds, sc.Err()
 }
 
-// seedState is one seed and its stable versions, ascending.
+// seedState is one seed, its listed stable versions (ascending) and the versions
+// already crawled, known from storage without reading their files.
 type seedState struct {
 	mod      string
 	versions []string
+	listed   bool                    // the proxy listing succeeded: new versions can be built
+	rows     map[string]IndexVersion // crawled versions; guarded by Crawler.rowsMu once builds start
 }
 
 type versionTask struct {
@@ -142,6 +151,10 @@ func (c *Crawler) fail(err error) {
 // Run crawls all seeds and publishes the data API. Per-version fetch failures are
 // logged and retried next run; the returned error is non-nil for setup failures,
 // cancellation, storage failures, or an incomplete OSV / retraction refresh.
+//
+// Crawl state is each seed's @index.json: a run reads no per-version file except
+// the previous release of each new version (diff) and the latest version of each
+// seed (used_by), so its cost does not grow with the number of stored versions.
 func (c *Crawler) Run(ctx context.Context) (*Stats, error) {
 	started := c.now()
 	st := &Stats{}
@@ -166,34 +179,28 @@ func (c *Crawler) Run(ctx context.Context) (*Stats, error) {
 	}
 
 	states := c.listRoots(ctx, seeds, st)
-	var tasks []versionTask
-	for i, s := range states {
-		for _, v := range s.versions {
-			tasks = append(tasks, versionTask{i, v})
-		}
-	}
-	st.RootVersions = len(tasks)
-
-	existing, err := c.findExisting(ctx, states, tasks)
-	if err != nil {
+	if err := c.loadStates(ctx, states); err != nil {
 		return st, err
 	}
 	var pending []versionTask
-	for _, t := range tasks {
-		if existing[pair{states[t.seed].mod, t.version}] {
-			st.VersionsExisting++
-		} else {
-			pending = append(pending, t)
+	for i, s := range states {
+		for _, v := range s.versions {
+			st.RootVersions++
+			if _, ok := s.rows[v]; ok {
+				st.VersionsExisting++
+			} else {
+				pending = append(pending, versionTask{i, v})
+			}
 		}
 	}
 	if c.cfg.MaxNewVersions > 0 && len(pending) > c.cfg.MaxNewVersions {
 		pending = pending[:c.cfg.MaxNewVersions]
 	}
-	slog.Info("root versions", "total", len(tasks), "existing", st.VersionsExisting, "to_build", len(pending))
+	slog.Info("root versions", "total", st.RootVersions, "existing", st.VersionsExisting, "to_build", len(pending))
 
 	forEach(ctx, c.cfg.Concurrency, pending, func(t versionTask) {
 		s := states[t.seed]
-		if err := c.buildVersion(ctx, s, t.version, existing); err != nil {
+		if err := c.buildVersion(ctx, s, t.version); err != nil {
 			st.VersionsFailed.Add(1)
 			slog.Error("version skipped", "module", s.mod, "version", t.version, "err", err)
 			return
@@ -204,31 +211,21 @@ func (c *Crawler) Run(ctx context.Context) (*Stats, error) {
 		return st, err
 	}
 
-	crawled := c.loadSummaries(ctx, states, tasks)
+	latest, ok := c.loadLatest(ctx, states)
 	if err := ctx.Err(); err != nil {
 		return st, err
 	}
-	c.publishIndexes(ctx, states, crawled)
-
-	var all []VersionSummary
-	for _, vs := range crawled {
-		all = append(all, vs...)
+	if ok {
+		c.publishIndexes(ctx, states, latest)
 	}
-	nodeVersions := map[string]map[string]bool{}
-	for _, v := range all {
-		for _, n := range v.Nodes {
-			if nodeVersions[n.Path] == nil {
-				nodeVersions[n.Path] = map[string]bool{}
-			}
-			nodeVersions[n.Path][n.Version] = true
-		}
-	}
+	modules := c.moduleSet(ctx, states, latest)
+	c.publishModules(ctx, modules)
 
-	c.publishRetractions(ctx, nodeVersions)
+	c.publishRetractions(ctx, modules)
 	if !c.cfg.SkipOSV {
-		c.publishAdvisories(ctx, nodeVersions, st)
+		c.publishAdvisories(ctx, modules, st)
 	}
-	c.publishFeedAndSitemaps(ctx, states, crawled, all)
+	c.publishFeedAndSitemaps(ctx, states)
 	if err := ctx.Err(); err != nil {
 		return st, err
 	}
@@ -244,12 +241,14 @@ func (c *Crawler) Run(ctx context.Context) (*Stats, error) {
 	return st, nil
 }
 
-// listRoots lists the stable versions of every seed; failed seeds are logged and dropped.
-func (c *Crawler) listRoots(ctx context.Context, seeds []string, st *Stats) []seedState {
-	perSeed := make([]*seedState, len(seeds))
+// listRoots lists the stable versions of every seed. A seed whose listing fails is
+// kept (without versions to build) so its stored releases stay in the feed and sitemaps.
+func (c *Crawler) listRoots(ctx context.Context, seeds []string, st *Stats) []*seedState {
+	states := make([]*seedState, len(seeds))
 	idx := make([]int, len(seeds))
 	for i := range idx {
 		idx[i] = i
+		states[i] = &seedState{mod: seeds[i], rows: map[string]IndexVersion{}}
 	}
 	forEach(ctx, c.cfg.Concurrency, idx, func(i int) {
 		versions, err := c.rootVersions(ctx, seeds[i])
@@ -258,15 +257,9 @@ func (c *Crawler) listRoots(ctx context.Context, seeds []string, st *Stats) []se
 			slog.Error("seed skipped", "module", seeds[i], "err", err)
 			return
 		}
-		perSeed[i] = &seedState{mod: seeds[i], versions: versions}
+		states[i].versions, states[i].listed = versions, true
 	})
-	var out []seedState
-	for _, s := range perSeed {
-		if s != nil && len(s.versions) > 0 {
-			out = append(out, *s)
-		}
-	}
-	return out
+	return states
 }
 
 // rootVersions lists stable releases; falls back to @latest only when the list is empty.
@@ -293,36 +286,103 @@ func (c *Crawler) rootVersions(ctx context.Context, mod string) ([]string, error
 	return []string{latest}, nil
 }
 
-// findExisting HEADs the per-version file of every task: a version with a file is never recomputed.
-func (c *Crawler) findExisting(ctx context.Context, states []seedState, tasks []versionTask) (map[pair]bool, error) {
-	found := make([]bool, len(tasks))
-	errs := make([]error, len(tasks))
-	idx := make([]int, len(tasks))
+// loadStates fills rows of every seed from storage.
+func (c *Crawler) loadStates(ctx context.Context, states []*seedState) error {
+	errs := make([]error, len(states))
+	idx := make([]int, len(states))
 	for i := range idx {
 		idx[i] = i
 	}
-	forEach(ctx, c.cfg.Concurrency, idx, func(i int) {
-		s := states[tasks[i].seed]
-		key, err := versionKey(s.mod, tasks[i].version)
-		if err != nil {
-			errs[i] = err
-			return
-		}
-		found[i], errs[i] = c.data.Exists(ctx, key)
-	})
+	forEach(ctx, c.cfg.Concurrency, idx, func(i int) { errs[i] = c.loadState(ctx, states[i]) })
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
-	if err := errors.Join(errs...); err != nil {
-		return nil, err
+	return errors.Join(errs...)
+}
+
+// loadState reads @index.json. A version listed by the proxy but absent from it is
+// checked with one HEAD: a file written before a crash that lost the index update is adopted.
+// Without an index, the stored keys are listed and their files read once to rebuild it.
+func (c *Crawler) loadState(ctx context.Context, s *seedState) error {
+	key, err := indexKey(s.mod)
+	if err != nil {
+		return err
 	}
-	out := map[pair]bool{}
-	for i, ok := range found {
-		if ok {
-			out[pair{states[tasks[i].seed].mod, tasks[i].version}] = true
+	data, err := c.data.Get(ctx, key)
+	indexed := false
+	switch {
+	case err == nil:
+		var doc IndexDoc
+		if jerr := json.Unmarshal(data, &doc); jerr != nil {
+			slog.Warn("index unreadable, rebuilding from stored files", "module", s.mod, "err", jerr)
+			break
 		}
+		for _, v := range doc.Versions {
+			s.rows[v.V] = v
+		}
+		indexed = true
+	case errors.Is(err, ErrNotExist):
+	default:
+		return err
 	}
-	return out, nil
+	if !indexed {
+		return c.rebuildRows(ctx, s)
+	}
+	for _, v := range s.versions {
+		if _, ok := s.rows[v]; ok {
+			continue
+		}
+		vkey, err := versionKey(s.mod, v)
+		if err != nil {
+			return err
+		}
+		found, err := c.data.Exists(ctx, vkey)
+		if err != nil {
+			return err
+		}
+		if !found {
+			continue
+		}
+		sum, err := c.readSummary(ctx, s.mod, v)
+		if err != nil {
+			return err
+		}
+		slog.Warn("adopting stored version missing from the index", "module", s.mod, "version", v)
+		s.rows[v] = rowOf(*sum)
+	}
+	return nil
+}
+
+// rebuildRows recovers rows from the stored per-version files of a seed without index.
+func (c *Crawler) rebuildRows(ctx context.Context, s *seedState) error {
+	dir, err := moduleKeyDir(s.mod)
+	if err != nil {
+		return err
+	}
+	prefix := dir + "/@v/"
+	keys, err := c.data.List(ctx, prefix)
+	if err != nil {
+		return err
+	}
+	if len(keys) > 0 {
+		slog.Warn("no usable index: rebuilding from stored files", "module", s.mod, "files", len(keys))
+	}
+	for _, k := range keys {
+		name, ok := strings.CutSuffix(strings.TrimPrefix(k, prefix), ".json")
+		if !ok {
+			continue
+		}
+		v, err := module.UnescapeVersion(name)
+		if err != nil {
+			return fmt.Errorf("unescape version in %q: %w", k, err)
+		}
+		sum, err := c.readSummary(ctx, s.mod, v)
+		if err != nil {
+			return err
+		}
+		s.rows[v] = rowOf(*sum)
+	}
+	return nil
 }
 
 // graphOf resolves (memoized) one root version: MVS, dependency infos, root go.mod.
@@ -370,18 +430,26 @@ func (c *Crawler) graphOf(ctx context.Context, mod, version string) (*resolved, 
 	})
 }
 
-// timesOf returns the publish time of every listed version of mod (memoized). A version
+// timesOf returns the publish time of every listed version of the same major (memoized).
+// Crawled versions answer from their index row; the others from their .info. A version
 // whose .info is permanently missing is skipped; any other failure aborts, because a
 // wrong "previous release" would be frozen into an immutable file.
-func (c *Crawler) timesOf(ctx context.Context, mod, major string, listed []string) ([]timedVersion, error) {
-	return c.times.do(pair{mod, major}, func() ([]timedVersion, error) {
-		// Only the same major can be a previous release: other majors cannot block this one.
+func (c *Crawler) timesOf(ctx context.Context, s *seedState, major string) ([]timedVersion, error) {
+	return c.times.do(pair{s.mod, major}, func() ([]timedVersion, error) {
 		var versions []string
-		for _, v := range listed {
-			if semver.Major(v) == major {
-				versions = append(versions, v)
+		known := map[string]string{}
+		c.rowsMu.Lock()
+		for _, v := range s.versions {
+			if semver.Major(v) != major {
+				continue
+			}
+			versions = append(versions, v)
+			if r, ok := s.rows[v]; ok {
+				known[v] = r.Time
 			}
 		}
+		c.rowsMu.Unlock()
+
 		out := make([]timedVersion, len(versions))
 		ok := make([]bool, len(versions))
 		errs := make([]error, len(versions))
@@ -390,17 +458,21 @@ func (c *Crawler) timesOf(ctx context.Context, mod, major string, listed []strin
 			idx[i] = i
 		}
 		forEach(ctx, c.cfg.Concurrency, idx, func(i int) {
-			info, err := c.fetcher.Info(ctx, mod, versions[i])
+			if ts, hit := known[versions[i]]; hit {
+				out[i], ok[i] = timedVersion{versions[i], ts}, true
+				return
+			}
+			info, err := c.fetcher.Info(ctx, s.mod, versions[i])
 			if err == nil {
 				var t time.Time
 				if t, err = time.Parse(time.RFC3339, info.Time); err == nil {
 					out[i], ok[i] = timedVersion{versions[i], t.UTC().Format(timeLayout)}, true
 					return
 				}
-				err = fmt.Errorf("%s@%s: %w: info time %q", mod, versions[i], ErrMalformed, info.Time)
+				err = fmt.Errorf("%s@%s: %w: info time %q", s.mod, versions[i], ErrMalformed, info.Time)
 			}
 			if isPermanent(err) {
-				slog.Warn("version has no usable publish time, ignored for diffs", "module", mod, "version", versions[i], "err", err)
+				slog.Warn("version has no usable publish time, ignored for diffs", "module", s.mod, "version", versions[i], "err", err)
 				return
 			}
 			errs[i] = err
@@ -440,36 +512,50 @@ func (c *Crawler) readSummary(ctx context.Context, mod, version string) (*Versio
 	})
 }
 
-// nodesOf returns the nodes of a previous release: the stored file when it exists, else a fresh resolution.
-func (c *Crawler) nodesOf(ctx context.Context, mod, version string, existing map[pair]bool) ([]Node, error) {
-	if existing[pair{mod, version}] {
-		s, err := c.readSummary(ctx, mod, version)
+// summaryOf returns a crawled version: from this run's builds, else from storage.
+func (c *Crawler) summaryOf(ctx context.Context, mod, version string) (*VersionSummary, error) {
+	c.rowsMu.Lock()
+	built := c.built[pair{mod, version}]
+	c.rowsMu.Unlock()
+	if built != nil {
+		return built, nil
+	}
+	return c.readSummary(ctx, mod, version)
+}
+
+// nodesOf returns the nodes of a previous release: the stored file when crawled, else a fresh resolution.
+func (c *Crawler) nodesOf(ctx context.Context, s *seedState, version string) ([]Node, error) {
+	c.rowsMu.Lock()
+	_, crawled := s.rows[version]
+	c.rowsMu.Unlock()
+	if crawled {
+		sum, err := c.summaryOf(ctx, s.mod, version)
 		if err != nil {
 			return nil, err
 		}
-		return s.Nodes, nil
+		return sum.Nodes, nil
 	}
-	r, err := c.graphOf(ctx, mod, version)
+	r, err := c.graphOf(ctx, s.mod, version)
 	if err != nil {
-		return nil, fmt.Errorf("previous release %s@%s: %w", mod, version, err)
+		return nil, fmt.Errorf("previous release %s@%s: %w", s.mod, version, err)
 	}
 	return r.nodes, nil
 }
 
 // buildVersion computes and uploads one per-version file. A transient error aborts
 // before the upload, so the version is retried by the next run.
-func (c *Crawler) buildVersion(ctx context.Context, s seedState, version string, existing map[pair]bool) error {
+func (c *Crawler) buildVersion(ctx context.Context, s *seedState, version string) error {
 	res, err := c.graphOf(ctx, s.mod, version)
 	if err != nil {
 		return err
 	}
-	times, err := c.timesOf(ctx, s.mod, semver.Major(version), s.versions)
+	times, err := c.timesOf(ctx, s, semver.Major(version))
 	if err != nil {
 		return err
 	}
 	diff := computeDiff("", nil, nil)
 	if prev, ok := pickPrevious(timedVersion{version, res.time.UTC().Format(timeLayout)}, times); ok {
-		prevNodes, err := c.nodesOf(ctx, s.mod, prev.Version, existing)
+		prevNodes, err := c.nodesOf(ctx, s, prev.Version)
 		if err != nil {
 			return err
 		}
@@ -487,67 +573,75 @@ func (c *Crawler) buildVersion(ctx context.Context, s seedState, version string,
 	if _, err := c.data.PutImmutable(ctx, key, data, mediaJSON); err != nil {
 		return err
 	}
+	sum := &VersionSummary{Module: s.mod, Version: version, Time: doc.Time, Nodes: doc.Nodes, Stats: doc.Stats, Diff: doc.Diff}
+	c.rowsMu.Lock()
+	s.rows[version] = rowOf(*sum)
+	c.built[pair{s.mod, version}] = sum
+	c.rowsMu.Unlock()
 	slog.Info("version written", "module", s.mod, "version", version, "nodes", len(doc.Nodes), "errors", len(doc.Errors))
 	return nil
 }
 
-// loadSummaries reads the stored file of every listed version; versions never written are skipped.
-// The result is indexed like states, versions ascending. A seed with a read failure is
-// recorded in failures and left out, so no index is built from partial data.
-func (c *Crawler) loadSummaries(ctx context.Context, states []seedState, tasks []versionTask) map[int][]VersionSummary {
+// latestRow returns the highest crawled version of a seed.
+func latestRow(rows map[string]IndexVersion) (IndexVersion, bool) {
+	var best IndexVersion
+	found := false
+	for _, r := range rows {
+		if !found || higher(r.V, best.V) {
+			best, found = r, true
+		}
+	}
+	return best, found
+}
+
+// loadLatest returns the stored summary of each seed's latest crawled version, keyed by module.
+// ok is false when one could not be read: used_by would be incomplete, so no index is written.
+func (c *Crawler) loadLatest(ctx context.Context, states []*seedState) (map[string]VersionSummary, bool) {
 	type result struct {
-		s   *VersionSummary
+		sum *VersionSummary
 		err error
 	}
-	results := make([]result, len(tasks))
-	idx := make([]int, len(tasks))
+	results := make([]result, len(states))
+	idx := make([]int, len(states))
 	for i := range idx {
 		idx[i] = i
 	}
 	forEach(ctx, c.cfg.Concurrency, idx, func(i int) {
-		s := states[tasks[i].seed]
-		sum, err := c.readSummary(ctx, s.mod, tasks[i].version)
+		r, ok := latestRow(states[i].rows)
+		if !ok {
+			return
+		}
+		sum, err := c.summaryOf(ctx, states[i].mod, r.V)
 		results[i] = result{sum, err}
 	})
-	out := map[int][]VersionSummary{}
-	broken := map[int]bool{}
+	out := map[string]VersionSummary{}
+	ok := true
 	for i, r := range results {
-		seed := tasks[i].seed
 		switch {
-		case r.err == nil && r.s != nil:
-			out[seed] = append(out[seed], *r.s)
-		case r.err == nil, errors.Is(r.err, ErrNotExist):
-			// Never written (failed or beyond -max-new-versions): not crawled.
-		case ctx.Err() != nil:
-			return out
-		default:
-			broken[seed] = true
-			c.fail(fmt.Errorf("read %s@%s: %w", states[seed].mod, tasks[i].version, r.err))
+		case r.err != nil:
+			if ctx.Err() == nil {
+				c.fail(fmt.Errorf("read latest version of %s, indexes not refreshed: %w", states[i].mod, r.err))
+			}
+			ok = false
+		case r.sum != nil:
+			out[states[i].mod] = *r.sum
 		}
 	}
-	for seed := range broken {
-		delete(out, seed)
-	}
-	return out
+	return out, ok
 }
 
 // publishIndexes writes @index.json of every seed with crawled versions.
-func (c *Crawler) publishIndexes(ctx context.Context, states []seedState, crawled map[int][]VersionSummary) {
-	latest := map[string]VersionSummary{}
-	for seed, vs := range crawled {
-		best := vs[0]
-		for _, v := range vs[1:] {
-			if higher(v.Version, best.Version) {
-				best = v
-			}
-		}
-		latest[states[seed].mod] = best
-	}
+func (c *Crawler) publishIndexes(ctx context.Context, states []*seedState, latest map[string]VersionSummary) {
 	usedBy := buildUsedBy(latest)
-	for seed, vs := range crawled {
-		mod := states[seed].mod
-		doc := buildIndex(mod, vs, usedBy[mod])
-		c.putMutableDoc(ctx, indexKey, mod, doc)
+	for _, s := range states {
+		if len(s.rows) == 0 {
+			continue
+		}
+		rows := make([]IndexVersion, 0, len(s.rows))
+		for _, r := range s.rows {
+			rows = append(rows, r)
+		}
+		c.putMutableDoc(ctx, indexKey, s.mod, buildIndex(s.mod, rows, usedBy[s.mod]))
 	}
 }
 
@@ -571,17 +665,81 @@ func (c *Crawler) putMutableKey(ctx context.Context, key string, doc any) {
 	}
 }
 
-func sortedModules(nodeVersions map[string]map[string]bool) []string {
-	mods := make([]string, 0, len(nodeVersions))
-	for m := range nodeVersions {
+// moduleSet is the sorted set of modules seen as a node in any crawled graph: the
+// stored set, plus the nodes of this run's builds and of each seed's latest version.
+// A missing stored set is recovered once by reading the stored files.
+func (c *Crawler) moduleSet(ctx context.Context, states []*seedState, latest map[string]VersionSummary) []string {
+	set := map[string]bool{}
+	add := func(nodes []Node) {
+		for _, n := range nodes {
+			set[n.Path] = true
+		}
+	}
+	for _, sum := range latest {
+		add(sum.Nodes)
+	}
+	c.rowsMu.Lock()
+	for _, sum := range c.built {
+		add(sum.Nodes)
+	}
+	c.rowsMu.Unlock()
+
+	data, err := c.data.Get(ctx, modulesKey)
+	switch {
+	case err == nil:
+		var doc ModulesDoc
+		if jerr := json.Unmarshal(data, &doc); jerr != nil {
+			c.fail(fmt.Errorf("%s: %w: %v", modulesKey, ErrMalformed, jerr))
+			break
+		}
+		for _, m := range doc.Modules {
+			set[m] = true
+		}
+	case errors.Is(err, ErrNotExist):
+		c.recoverModules(ctx, states, add)
+	default:
+		c.fail(err)
+	}
+	mods := make([]string, 0, len(set))
+	for m := range set {
 		mods = append(mods, m)
 	}
 	sort.Strings(mods)
 	return mods
 }
 
-func (c *Crawler) publishRetractions(ctx context.Context, nodeVersions map[string]map[string]bool) {
-	byModule, err := c.collectRetractions(ctx, sortedModules(nodeVersions))
+// recoverModules reads every stored version once to rebuild a lost module set.
+func (c *Crawler) recoverModules(ctx context.Context, states []*seedState, add func([]Node)) {
+	var mu sync.Mutex
+	var tasks []pair
+	for _, s := range states {
+		for v := range s.rows {
+			tasks = append(tasks, pair{s.mod, v})
+		}
+	}
+	if len(tasks) > 0 {
+		slog.Warn("module set missing: rebuilding from stored files", "files", len(tasks))
+	}
+	forEach(ctx, c.cfg.Concurrency, tasks, func(p pair) {
+		sum, err := c.summaryOf(ctx, p.path, p.version)
+		if err != nil {
+			if ctx.Err() == nil {
+				c.fail(fmt.Errorf("recover modules from %s@%s: %w", p.path, p.version, err))
+			}
+			return
+		}
+		mu.Lock()
+		add(sum.Nodes)
+		mu.Unlock()
+	})
+}
+
+func (c *Crawler) publishModules(ctx context.Context, mods []string) {
+	c.putMutableKey(ctx, modulesKey, ModulesDoc{Envelope: newEnvelope(), Modules: mods})
+}
+
+func (c *Crawler) publishRetractions(ctx context.Context, mods []string) {
+	byModule, err := c.collectRetractions(ctx, mods)
 	if err != nil {
 		if ctx.Err() == nil {
 			c.fail(fmt.Errorf("retractions not refreshed: %w", err))
@@ -591,15 +749,8 @@ func (c *Crawler) publishRetractions(ctx context.Context, nodeVersions map[strin
 	c.putMutableKey(ctx, dataPrefix+"retractions.json", buildRetractions(byModule))
 }
 
-func (c *Crawler) publishAdvisories(ctx context.Context, nodeVersions map[string]map[string]bool, st *Stats) {
-	byModule := map[string][]string{}
-	for m, vs := range nodeVersions {
-		for v := range vs {
-			byModule[m] = append(byModule[m], v)
-		}
-		sort.Strings(byModule[m])
-	}
-	res, err := c.buildAdvisories(ctx, byModule)
+func (c *Crawler) publishAdvisories(ctx context.Context, mods []string, st *Stats) {
+	res, err := c.buildAdvisories(ctx, mods)
 	if err != nil {
 		if ctx.Err() == nil {
 			c.fail(err)
@@ -610,19 +761,19 @@ func (c *Crawler) publishAdvisories(ctx context.Context, nodeVersions map[string
 	c.putMutableKey(ctx, dataPrefix+"advisories.json", res.Doc)
 }
 
-func (c *Crawler) publishFeedAndSitemaps(ctx context.Context, states []seedState, crawled map[int][]VersionSummary, all []VersionSummary) {
+func (c *Crawler) publishFeedAndSitemaps(ctx context.Context, states []*seedState) {
+	var all []release
+	var hubs []hubEntry
+	for _, s := range states {
+		for _, r := range s.rows {
+			all = append(all, release{Module: s.mod, IndexVersion: r})
+		}
+		if r, ok := latestRow(s.rows); ok {
+			hubs = append(hubs, hubEntry{Module: s.mod, Time: r.Time})
+		}
+	}
 	c.putMutableKey(ctx, dataPrefix+"feed.json", buildFeed(c.now(), all))
 
-	var hubs []hubEntry
-	for seed, vs := range crawled {
-		best := vs[0]
-		for _, v := range vs[1:] {
-			if higher(v.Version, best.Version) {
-				best = v
-			}
-		}
-		hubs = append(hubs, hubEntry{Module: states[seed].mod, Time: best.Time})
-	}
 	files, err := buildSitemaps(c.cfg.SiteURL, c.now(), hubs, all)
 	if err != nil {
 		c.fail(err)

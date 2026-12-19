@@ -19,19 +19,14 @@ type advisoryResult struct {
 // buildAdvisories queries OSV for every (module, version) node and folds the
 // answers into one deduplicated, alias-merged document. Nothing is returned when
 // the batch query or any record fetch fails, so stale data survives an outage.
-func (c *Crawler) buildAdvisories(ctx context.Context, byModule map[string][]string) (*advisoryResult, error) {
-	mods := make([]string, 0, len(byModule))
-	for m := range byModule {
-		mods = append(mods, m)
+func (c *Crawler) buildAdvisories(ctx context.Context, mods []string) (*advisoryResult, error) {
+	// A query without version returns every advisory of the package, whatever the
+	// version: the ranges in the output let readers match any version.
+	pairs := make([]pair, len(mods))
+	for i, m := range mods {
+		pairs[i] = pair{path: m}
 	}
-	sort.Strings(mods)
-	var pairs []pair
-	for _, m := range mods {
-		for _, v := range byModule[m] {
-			pairs = append(pairs, pair{m, v})
-		}
-	}
-	slog.Info("osv query", "modules", len(mods), "versions", len(pairs))
+	slog.Info("osv query", "modules", len(mods))
 
 	ids, err := c.osv.QueryBatch(ctx, pairs)
 	if err != nil {

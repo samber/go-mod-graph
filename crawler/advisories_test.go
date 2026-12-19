@@ -50,7 +50,7 @@ func TestOSVRangesForUnfixedAndMultipleRanges(t *testing.T) {
 func TestCrawlAdvisoriesUnfixed(t *testing.T) {
 	e := newEnv(t, testRoot)
 	e.populate()
-	e.osv.byQuery[testDep+"@1.0.0-RC.1"] = []string{"GO-2024-0100"}
+	e.osv.byQuery[testDep+"@"] = []string{"GO-2024-0100"}
 	e.osv.vulns["GO-2024-0100"] = `{"id":"GO-2024-0100","summary":"no fix","published":"2024-05-02T10:11:12.345Z","affected":[` +
 		`{"package":{"name":"` + testDep + `","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"}]}]}]}`
 	_, err := e.run(0, false)
@@ -65,8 +65,8 @@ func TestCrawlAdvisoriesUnfixed(t *testing.T) {
 func TestCrawlOSVDedupesAliasPairsAndDropsWithdrawn(t *testing.T) {
 	e := newEnv(t, testRoot)
 	e.populate()
-	e.osv.byQuery[testDep+"@1.0.0-RC.1"] = []string{"GHSA-pair", "GO-2024-0001", "GHSA-only", "GHSA-gone"}
-	e.osv.byQuery[testRoot+"@1.1.0"] = []string{"GHSA-pair"}
+	e.osv.byQuery[testDep+"@"] = []string{"GHSA-pair", "GO-2024-0001", "GHSA-only", "GHSA-gone"}
+	e.osv.byQuery[testRoot+"@"] = []string{"GHSA-pair"}
 	e.osv.vulns["GO-2024-0001"] = vulnJSON("GO-2024-0001", testDep, "1.0.0", "CVE-2024-1", "GHSA-pair")
 	e.osv.vulns["GHSA-pair"] = vulnJSON("GHSA-pair", testDep, "1.0.0", "CVE-2024-1", "GO-2024-0001")
 	e.osv.vulns["GHSA-only"] = vulnJSON("GHSA-only", testDep, "1.0.2")
@@ -89,7 +89,7 @@ func TestCrawlOSVDedupesAliasPairsAndDropsWithdrawn(t *testing.T) {
 func TestCrawlOSVAllWithdrawnWritesEmptyAdvisories(t *testing.T) {
 	e := newEnv(t, testRoot)
 	e.populate()
-	e.osv.byQuery[testDep+"@1.0.0-RC.1"] = []string{"GHSA-gone"}
+	e.osv.byQuery[testDep+"@"] = []string{"GHSA-gone"}
 	e.osv.vulns["GHSA-gone"] = `{"id":"GHSA-gone","withdrawn":"2024-01-01T00:00:00Z"}`
 	_, err := e.run(0, false)
 	require.NoError(t, err)

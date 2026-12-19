@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -56,6 +57,28 @@ func (f *fakeS3) s3Error(w http.ResponseWriter, status int, code string) {
 	_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?><Error><Code>`+code+`</Code><Message>`+code+`</Message><RequestId>1</RequestId></Error>`)
 }
 
+// list answers ListObjectsV2 in one page, keys sorted.
+func (f *fakeS3) list(w http.ResponseWriter, prefix string) {
+	f.mu.Lock()
+	var keys []string
+	for k := range f.objects {
+		if strings.HasPrefix(k, prefix) {
+			keys = append(keys, k)
+		}
+	}
+	f.mu.Unlock()
+	sort.Strings(keys)
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><Name>` + f.bucket + `</Name><Prefix>` + prefix + `</Prefix>`)
+	b.WriteString(`<KeyCount>` + strconv.Itoa(len(keys)) + `</KeyCount><MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated>`)
+	for _, k := range keys {
+		b.WriteString(`<Contents><Key>` + k + `</Key><Size>1</Size></Contents>`)
+	}
+	b.WriteString(`</ListBucketResult>`)
+	w.Header().Set("Content-Type", "application/xml")
+	_, _ = io.WriteString(w, b.String())
+}
+
 func (f *fakeS3) serve(w http.ResponseWriter, r *http.Request) {
 	prefix := "/" + f.bucket + "/"
 	key := strings.TrimPrefix(r.URL.Path, prefix)
@@ -64,6 +87,10 @@ func (f *fakeS3) serve(w http.ResponseWriter, r *http.Request) {
 	hook := f.hook
 	f.mu.Unlock()
 	if hook != nil && hook(w, r) {
+		return
+	}
+	if r.Method == http.MethodGet && strings.TrimSuffix(r.URL.Path, "/") == "/"+f.bucket && r.URL.Query().Get("list-type") == "2" {
+		f.list(w, r.URL.Query().Get("prefix"))
 		return
 	}
 	if !strings.HasPrefix(r.URL.Path, prefix) {

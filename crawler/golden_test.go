@@ -58,8 +58,8 @@ func (e *env) populateGolden() {
 	p.addRawMod(testDep, "v1.0.5", "module github.com/Dep/Lib\n\nretract v1.0.1 // oops\nretract [v1.0.2, v1.0.4] // broken\n")
 
 	o := e.osv
-	o.byQuery[testDep+"@1.0.0-RC.1"] = []string{"GHSA-pair", "GO-2024-0001", "GO-2024-0100"}
-	o.byQuery[testRoot+"@1.2.0"] = []string{"GO-2024-0100"}
+	o.byQuery[testDep+"@"] = []string{"GHSA-pair", "GO-2024-0001", "GO-2024-0100"}
+	o.byQuery[testRoot+"@"] = []string{"GO-2024-0100"}
 	o.vulns["GO-2024-0001"] = vulnJSON("GO-2024-0001", testDep, "1.0.0", "CVE-2024-1", "GHSA-pair")
 	o.vulns["GHSA-pair"] = vulnJSON("GHSA-pair", testDep, "1.0.0", "CVE-2024-1", "GO-2024-0001")
 	o.vulns["GO-2024-0100"] = `{"id":"GO-2024-0100","summary":"unfixed <flaw> & more","published":"2024-05-02T10:11:12.345Z","affected":[` +

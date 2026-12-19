@@ -182,6 +182,14 @@ type RetractionsDoc struct {
 	Modules map[string][]Retraction `json:"modules"`
 }
 
+// ModulesDoc is /v1/state/modules.json: crawler state, not part of the public contract.
+// It is the sorted set of every module that appeared as a node in a crawled graph,
+// so advisories and retractions cover old versions without reading their files.
+type ModulesDoc struct {
+	Envelope
+	Modules []string `json:"modules"`
+}
+
 // FeedRelease is one entry of FeedDoc.Releases.
 type FeedRelease struct {
 	Module  string `json:"module"`

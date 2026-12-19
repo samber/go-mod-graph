@@ -56,6 +56,8 @@ type Store interface {
 	Get(ctx context.Context, key string) ([]byte, error)
 	// Put creates or replaces key atomically: readers never see a partial object.
 	Put(ctx context.Context, key string, body []byte, opts PutOptions) error
+	// List returns every key under prefix (a "/"-terminated directory prefix), sorted.
+	List(ctx context.Context, prefix string) ([]string, error)
 }
 
 // tempCleaner is implemented by stores that can leave stale in-flight files.
@@ -199,6 +201,11 @@ func (p *Publisher) PutMutable(ctx context.Context, key string, plain []byte, me
 		return false, fmt.Errorf("head %s: %w", key, err)
 	}
 	return true, p.put(ctx, key, plain, mediaType)
+}
+
+// List returns the keys under prefix.
+func (p *Publisher) List(ctx context.Context, prefix string) ([]string, error) {
+	return p.store.List(ctx, prefix)
 }
 
 // Exists reports whether key is stored.

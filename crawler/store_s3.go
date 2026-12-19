@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -170,6 +171,25 @@ func (s *S3Store) Get(ctx context.Context, key string) ([]byte, error) {
 		return nil, s.wrap("get", key, fmt.Errorf("%w: short body: %d of %d bytes", ErrMalformed, len(data), *out.ContentLength))
 	}
 	return data, nil
+}
+
+// List implements Store with ListObjectsV2, following continuation tokens.
+func (s *S3Store) List(ctx context.Context, prefix string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	var keys []string
+	pager := s3.NewListObjectsV2Paginator(s.client, &s3.ListObjectsV2Input{Bucket: aws.String(s.bucket), Prefix: aws.String(prefix)})
+	for pager.HasMorePages() {
+		page, err := pager.NextPage(ctx)
+		if err != nil {
+			return nil, s.wrap("list", prefix, err)
+		}
+		for _, o := range page.Contents {
+			keys = append(keys, aws.ToString(o.Key))
+		}
+	}
+	sort.Strings(keys)
+	return keys, nil
 }
 
 // Put implements Store. S3 PUT is atomic: readers see the old or the new object.

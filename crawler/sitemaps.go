@@ -104,7 +104,7 @@ func newest(urls []sitemapURL) string {
 // buildSitemaps renders the hubs, weekly version, recent and index files.
 // Versions whose graph equals the previous release are left out (they are noindex).
 // index.xml is last in the result.
-func buildSitemaps(site string, now time.Time, hubs []hubEntry, versions []VersionSummary) ([]sitemapFile, error) {
+func buildSitemaps(site string, now time.Time, hubs []hubEntry, versions []release) ([]sitemapFile, error) {
 	var files []sitemapFile
 
 	hubURLs := make([]sitemapURL, 0, len(hubs))
@@ -122,14 +122,14 @@ func buildSitemaps(site string, now time.Time, hubs []hubEntry, versions []Versi
 	var recent []sitemapURL
 	cutoff := now.UTC().Add(-recentWindow).Format(timeLayout)
 	for _, v := range versions {
-		if v.Diff.Previous != nil && v.Diff.Empty() {
+		if v.SameAsPrevious {
 			continue
 		}
 		t, err := time.Parse(timeLayout, v.Time)
 		if err != nil {
-			return nil, fmt.Errorf("version %s@%s: bad time %q: %w", v.Module, v.Version, v.Time, err)
+			return nil, fmt.Errorf("version %s@%s: bad time %q: %w", v.Module, v.V, v.Time, err)
 		}
-		u := sitemapURL{Loc: pageURL(site, v.Module, v.Version), Time: v.Time}
+		u := sitemapURL{Loc: pageURL(site, v.Module, v.V), Time: v.Time}
 		wk := isoWeekLabel(t)
 		byWeek[wk] = append(byWeek[wk], u)
 		if v.Time > cutoff {

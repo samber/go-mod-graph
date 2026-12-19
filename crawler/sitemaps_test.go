@@ -43,13 +43,13 @@ func findFile(files []sitemapFile, name string) (sitemapFile, bool) {
 	return sitemapFile{}, false
 }
 
-func summary(mod, version, ts string, prev *string) VersionSummary {
+func summary(mod, version, ts string, prev *string) release {
 	d := computeDiff("", nil, nil)
 	if prev != nil {
 		d.Previous = prev
 		d.Added = [][2]string{{"x", "v1.0.0"}}
 	}
-	return VersionSummary{Module: mod, Version: version, Time: ts, Diff: d}
+	return rel(VersionSummary{Module: mod, Version: version, Time: ts, Diff: d})
 }
 
 func TestISOWeekLabelYearBoundary(t *testing.T) {
@@ -71,7 +71,7 @@ func TestISOWeekLabelYearBoundary(t *testing.T) {
 func TestSitemapsWeeklyGroupingAtYearBoundary(t *testing.T) {
 	now := time.Date(2025, 1, 20, 0, 0, 0, 0, time.UTC)
 	prev := "v1.0.0"
-	versions := []VersionSummary{
+	versions := []release{
 		summary("example.com/a", "v1.0.1", "2024-12-29T10:00:00Z", &prev), // W52 of 2024
 		summary("example.com/a", "v1.0.2", "2024-12-30T10:00:00Z", &prev), // W01 of 2025
 		summary("example.com/b", "v1.0.0", "2025-01-03T10:00:00Z", nil),   // W01 of 2025
@@ -95,11 +95,11 @@ func TestSitemapsWeeklyGroupingAtYearBoundary(t *testing.T) {
 func TestSitemapsExcludeSameAsPrevious(t *testing.T) {
 	prev := "v1.0.0"
 	same := summary("example.com/a", "v1.0.1", "2024-02-01T00:00:00Z", &prev)
-	same.Diff.Added = [][2]string{} // unchanged graph
+	same.SameAsPrevious = true // unchanged graph
 	changed := summary("example.com/a", "v1.0.2", "2024-02-02T00:00:00Z", &prev)
 	first := summary("example.com/a", "v1.0.0", "2024-01-01T00:00:00Z", nil)
 	now := time.Date(2024, 2, 3, 0, 0, 0, 0, time.UTC)
-	files, err := buildSitemaps(testSite, now, nil, []VersionSummary{same, changed, first})
+	files, err := buildSitemaps(testSite, now, nil, []release{same, changed, first})
 	require.NoError(t, err)
 	var locs []string
 	for _, f := range files {
@@ -117,7 +117,7 @@ func TestSitemapsExcludeSameAsPrevious(t *testing.T) {
 func TestSitemapsSplitAt50000(t *testing.T) {
 	const week = "2024-03-04T10:00:00Z" // Monday, 2024-W10
 	n := sitemapMaxURLs + 1
-	versions := make([]VersionSummary, n)
+	versions := make([]release, n)
 	for i := range versions {
 		versions[i] = summary(fmt.Sprintf("example.com/m%06d", i), "v1.0.0", week, nil)
 	}
@@ -172,7 +172,7 @@ func TestSitemapsExactly50000IsOneFile(t *testing.T) {
 
 func TestSitemapsRecentWindow(t *testing.T) {
 	now := time.Date(2024, 3, 10, 12, 0, 0, 0, time.UTC)
-	versions := []VersionSummary{
+	versions := []release{
 		summary("example.com/a", "v1.0.0", "2024-03-03T11:59:59Z", nil), // just over 7 days
 		summary("example.com/b", "v1.0.0", "2024-03-03T12:00:01Z", nil), // inside
 		summary("example.com/c", "v1.0.0", "2024-03-10T11:00:00Z", nil),

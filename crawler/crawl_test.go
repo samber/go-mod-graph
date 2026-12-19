@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -33,6 +35,7 @@ type env struct {
 	data      *LocalStore
 	raw       *LocalStore
 	seedsFile string
+	override  Store // wraps data when set (read counting)
 }
 
 func newEnv(t *testing.T, seeds ...string) *env {
@@ -50,7 +53,11 @@ func newEnv(t *testing.T, seeds ...string) *env {
 
 func (e *env) crawler(maxNew int, skipOSV bool) *Crawler {
 	cfg := Config{SeedsFile: e.seedsFile, Concurrency: 4, MaxNewVersions: maxNew, SkipOSV: skipOSV}
-	return NewCrawler(cfg, e.data, e.raw, NewProxy(e.proxy.srv.URL, testHTTP), NewOSV(e.osv.srv.URL, testHTTP), func() time.Time { return fixedNow })
+	var data Store = e.data
+	if e.override != nil {
+		data = e.override
+	}
+	return NewCrawler(cfg, data, e.raw, NewProxy(e.proxy.srv.URL, testHTTP), NewOSV(e.osv.srv.URL, testHTTP), func() time.Time { return fixedNow })
 }
 
 func (e *env) run(maxNew int, skipOSV bool) (*Stats, error) {
@@ -365,19 +372,172 @@ func TestCrawlMaxNewVersions(t *testing.T) {
 	assert.Equal(t, 1, st.VersionsExisting)
 }
 
-func TestCrawlInterruptedLeavesMissingVersionRebuilt(t *testing.T) {
+func TestCrawlLostIndexIsRebuiltFromStoredKeysAndMissingFileRebuilt(t *testing.T) {
 	e := newEnv(t, testRoot)
 	e.populate()
 	_, err := e.run(0, true)
 	require.NoError(t, err)
-	// Simulate a crash before one version file was uploaded.
-	key := filepath.Join(e.data.root, filepath.FromSlash(rootDir+"@v/v1.1.0.json"))
-	require.NoError(t, os.Remove(key))
-	require.NoError(t, os.Remove(key+metaSuffix))
+	// Simulate a crash before the index update and before one version file was uploaded.
+	for _, k := range []string{rootDir + "@index.json", rootDir + "@v/v1.1.0.json"} {
+		p := filepath.Join(e.data.root, filepath.FromSlash(k))
+		require.NoError(t, os.Remove(p))
+		require.NoError(t, os.Remove(p+metaSuffix))
+	}
 	st, err := e.run(0, true)
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, st.VersionsWritten.Load())
 	assert.Equal(t, 2, st.VersionsExisting)
+	var idx IndexDoc
+	require.NoError(t, json.Unmarshal([]byte(e.read(rootDir+"@index.json")), &idx))
+	assert.Len(t, idx.Versions, 3, "index rebuilt")
+}
+
+func TestCrawlAdoptsStoredVersionMissingFromIndex(t *testing.T) {
+	e := newEnv(t, testRoot)
+	e.populate()
+	_, err := e.run(0, true)
+	require.NoError(t, err)
+	// An index written before the last two versions were uploaded (crash between the two steps).
+	var idx IndexDoc
+	require.NoError(t, json.Unmarshal([]byte(e.read(rootDir+"@index.json")), &idx))
+	idx.Versions = idx.Versions[len(idx.Versions)-1:]
+	data, err := marshalCompact(idx)
+	require.NoError(t, err)
+	_, err = NewPublisher(e.data).PutMutable(context.Background(), rootDir+"@index.json", data, mediaJSON)
+	require.NoError(t, err)
+
+	st, err := e.run(0, true)
+	require.NoError(t, err)
+	assert.EqualValues(t, 0, st.VersionsWritten.Load(), "stored files are adopted, never recomputed")
+	var after IndexDoc
+	require.NoError(t, json.Unmarshal([]byte(e.read(rootDir+"@index.json")), &after))
+	assert.Len(t, after.Versions, 3)
+}
+
+// countingStore counts per-version data file reads.
+type countingStore struct {
+	Store
+	mu   sync.Mutex
+	gets map[string]int
+}
+
+func (c *countingStore) Get(ctx context.Context, key string) ([]byte, error) {
+	if strings.Contains(key, "/@v/") {
+		c.mu.Lock()
+		c.gets[key]++
+		c.mu.Unlock()
+	}
+	return c.Store.Get(ctx, key)
+}
+
+func (c *countingStore) total() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for _, v := range c.gets {
+		n += v
+	}
+	return n
+}
+
+func (c *countingStore) reset() {
+	c.mu.Lock()
+	c.gets = map[string]int{}
+	c.mu.Unlock()
+}
+
+// versionGetsForOneNewVersion stores n versions, adds one, and returns the number of
+// per-version file reads of that last run.
+func versionGetsForOneNewVersion(t *testing.T, n int) int {
+	t.Helper()
+	const mod = "example.com/big"
+	e := newEnv(t, mod)
+	e.proxy.addMod("example.com/dep", "v1.0.0", "1.21")
+	var versions []string
+	add := func(i int) {
+		v := fmt.Sprintf("v1.%d.0", i)
+		versions = append(versions, v)
+		e.proxy.addMod(mod, v, "1.21", "example.com/dep v1.0.0")
+		e.proxy.setTime(mod, v, time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, i).Format(timeLayout))
+		e.proxy.setList(mod, versions...)
+	}
+	for i := 0; i < n; i++ {
+		add(i)
+	}
+	cs := &countingStore{Store: e.data, gets: map[string]int{}}
+	e.override = cs
+	_, err := e.run(0, true)
+	require.NoError(t, err)
+
+	add(n)
+	cs.reset()
+	st, err := e.run(0, true)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, st.VersionsWritten.Load())
+	require.Equal(t, n, st.VersionsExisting)
+	return cs.total()
+}
+
+func TestCrawlOneNewVersionReadsOnlyConstantPerVersionFiles(t *testing.T) {
+	small := versionGetsForOneNewVersion(t, 5)
+	large := versionGetsForOneNewVersion(t, 60)
+	assert.Equal(t, small, large, "reads must not grow with the number of stored versions")
+	assert.LessOrEqual(t, large, 2, "previous release for the diff, nothing else (latest is the new build)")
+}
+
+func TestCrawlNoNewVersionReadsOnlyLatestPerSeed(t *testing.T) {
+	e := newEnv(t, testRoot, "example.com/user")
+	e.populate()
+	e.proxy.setList("example.com/user", "v0.1.0")
+	e.proxy.addMod("example.com/user", "v0.1.0", "1.21", testRoot+" v1.1.0")
+	_, err := e.run(0, true)
+	require.NoError(t, err)
+	cs := &countingStore{Store: e.data, gets: map[string]int{}}
+	e.override = cs
+	st, err := e.run(0, true)
+	require.NoError(t, err)
+	assert.EqualValues(t, 0, st.VersionsWritten.Load())
+	assert.Equal(t, 2, cs.total(), "one read per seed, for used_by")
+}
+
+func TestCrawlModuleSetPersistsAndSurvivesLostState(t *testing.T) {
+	e := newEnv(t, testRoot)
+	e.populate()
+	_, err := e.run(0, true)
+	require.NoError(t, err)
+	want := []string{testGone, testDep, testRoot, "github.com/leaf/Pkg"}
+	read := func() []string {
+		var doc ModulesDoc
+		require.NoError(t, json.Unmarshal([]byte(e.read(modulesKey)), &doc))
+		return doc.Modules
+	}
+	// The latest version (v2.0.0+incompatible) has no dependency: only the stored set keeps the others.
+	assert.Equal(t, want, read())
+	_, err = e.run(0, true)
+	require.NoError(t, err)
+	assert.Equal(t, want, read(), "stored set carried over")
+
+	p := filepath.Join(e.data.root, filepath.FromSlash(modulesKey))
+	require.NoError(t, os.Remove(p))
+	require.NoError(t, os.Remove(p+metaSuffix))
+	_, err = e.run(0, true)
+	require.NoError(t, err)
+	assert.Equal(t, want, read(), "a lost set is rebuilt from the stored files")
+}
+
+func TestCrawlSeedListFailureKeepsStoredReleasesInFeedAndIndex(t *testing.T) {
+	e := newEnv(t, testRoot)
+	e.populate()
+	_, err := e.run(0, true)
+	require.NoError(t, err)
+	e.proxy.setScript("/github.com/example/!root/@v/list", 500, 500, 500, 500, 500, 500, 500, 500, 500)
+	st, err := e.run(0, true)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, st.SeedsFailed.Load())
+	var feed FeedDoc
+	require.NoError(t, json.Unmarshal([]byte(e.read("v1/feed.json")), &feed))
+	assert.Len(t, feed.Releases, 3, "a flaky proxy listing must not empty the feed")
+	assert.True(t, e.exists("v1/sitemaps/hubs-1.xml"))
 }
 
 func TestCrawlCancelledContext(t *testing.T) {
@@ -471,8 +631,8 @@ func TestCrawlBackportDoesNotChangeExistingDiff(t *testing.T) {
 func TestCrawlAdvisoriesGlobalFile(t *testing.T) {
 	e := newEnv(t, testRoot)
 	e.populate()
-	e.osv.byQuery[testDep+"@1.0.0-RC.1"] = []string{"GO-2024-0002", "GO-2024-0001"}
-	e.osv.byQuery[testRoot+"@1.1.0"] = []string{"GO-2024-0001"}
+	e.osv.byQuery[testDep+"@"] = []string{"GO-2024-0002", "GO-2024-0001"}
+	e.osv.byQuery[testRoot+"@"] = []string{"GO-2024-0001"}
 	e.osv.vulns["GO-2024-0001"] = vulnJSON("GO-2024-0001", testDep, "1.0.0", "CVE-2024-0001")
 	e.osv.vulns["GO-2024-0002"] = vulnJSON("GO-2024-0002", testDep, "1.0.1")
 	st, err := e.run(0, false)
@@ -520,7 +680,7 @@ func TestCrawlOSVBatchFailureKeepsOldFile(t *testing.T) {
 func TestCrawlOSVDetailFailureKeepsOldFileAndFails(t *testing.T) {
 	e := newEnv(t, testRoot)
 	e.populate()
-	e.osv.byQuery[testDep+"@1.0.0-RC.1"] = []string{"GO-BROKEN"}
+	e.osv.byQuery[testDep+"@"] = []string{"GO-BROKEN"}
 	e.osv.vulnCode["GO-BROKEN"] = 500
 	_, err := e.run(0, false)
 	require.Error(t, err)
