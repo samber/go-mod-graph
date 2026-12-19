@@ -73,7 +73,6 @@ func goldenEnv(t *testing.T) *env {
 	t.Helper()
 	e := newEnv(t, testRoot, "example.com/user")
 	e.populateGolden()
-	e.purgeList, e.warmList = filepath.Join(e.root, "purge.txt"), filepath.Join(e.root, "warm.txt")
 	e.compareFile = filepath.Join(e.root, "compare.txt")
 	require.NoError(t, writeFileAll(e.compareFile, "example.com/user "+testRoot+"\n"+testRoot+" example.com/never\n"))
 	_, err := e.run(0, false)
@@ -83,7 +82,7 @@ func goldenEnv(t *testing.T) *env {
 
 func TestGoldenFiles(t *testing.T) {
 	e := goldenEnv(t)
-	got := map[string]string{"purge-list.txt": mustRead(t, e.purgeList), "warm-list.txt": mustRead(t, e.warmList)}
+	got := map[string]string{}
 	for name, key := range goldenFiles {
 		got[name] = e.read(key)
 	}

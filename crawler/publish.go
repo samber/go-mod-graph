@@ -8,6 +8,9 @@ import (
 	"time"
 )
 
+// feedKey is the object key of the data API release feed.
+const feedKey = dataPrefix + "feed.json"
+
 // loadLatest returns the stored summary of each module's latest crawled version, keyed
 // by module. ok is false when one could not be read: used_by would be incomplete, so
 // no index is rewritten.
@@ -86,41 +89,31 @@ func (c *Crawler) checkpoint(ctx context.Context, level []*moduleState, st *Stat
 	c.publishCatalog(ctx, st)
 }
 
-// putIndex writes the @index.json of mod and records the module when the file changed.
+// putIndex writes the @index.json of mod.
 func (c *Crawler) putIndex(ctx context.Context, mod string, doc any) {
 	key, err := indexKey(mod)
 	if err != nil {
 		c.fail(err)
 		return
 	}
-	if c.putMutableKey(ctx, key, doc) {
-		c.changes.index(mod)
-	}
+	c.putMutableKey(ctx, key, doc)
 }
 
-// putMutableKey encodes and uploads a JSON document; it reports whether the object changed.
-func (c *Crawler) putMutableKey(ctx context.Context, key string, doc any) bool {
+// putMutableKey encodes and uploads a JSON document.
+func (c *Crawler) putMutableKey(ctx context.Context, key string, doc any) {
 	data, err := marshalCompact(doc)
 	if err != nil {
 		c.fail(fmt.Errorf("encode %s: %w", key, err))
-		return false
+		return
 	}
-	return c.putMutableBytes(ctx, key, data, mediaJSON)
+	c.putMutableBytes(ctx, key, data, mediaJSON)
 }
 
-// putMutableBytes uploads a mutable object and records it for the purge list when it changed.
-func (c *Crawler) putMutableBytes(ctx context.Context, key string, data []byte, media string) bool {
-	uploaded, err := c.data.PutMutable(ctx, key, data, media)
-	if err != nil {
-		if ctx.Err() == nil {
-			c.fail(err)
-		}
-		return false
+// putMutableBytes uploads a mutable object; a failure is recorded unless the run was cancelled.
+func (c *Crawler) putMutableBytes(ctx context.Context, key string, data []byte, media string) {
+	if _, err := c.data.PutMutable(ctx, key, data, media); err != nil && ctx.Err() == nil {
+		c.fail(err)
 	}
-	if uploaded {
-		c.changes.key(key)
-	}
-	return uploaded
 }
 
 // catalogRow is the catalog entry of a module: live values when its rows are known,

@@ -18,7 +18,6 @@
 - No `-out` and no S3 variable: local `./out` (git-ignored).
 - Flags: `-seeds` (default `seeds.txt`), `-compare` (default `compare.txt`, empty = none), `-out`, `-concurrency` (8), `-proxy`, `-osv`, `-site-url`, `-skip-osv`.
 - Caps (0 = unlimited, also env `CRAWLER_MAX_DEPTH`, `CRAWLER_MAX_MODULES`, `CRAWLER_MAX_NEW_VERSIONS`): `-max-depth`, `-max-modules`, `-max-new-versions`.
-- CDN lists (`-purge-list`, `-warm-list`, `-api-url`; env `CRAWLER_PURGE_LIST`, `CRAWLER_WARM_LIST`, `CRAWLER_API_URL`): see "Purge and warm lists".
 - Exit non-zero on setup error, cancellation, storage failure, or incomplete OSV/retraction refresh. Per-version fetch errors are logged, not fatal.
 - Seeds from deps.dev: `scripts/top-seeds.sql` (BigQuery, run manually, never in CI).
 - Update golden files after an intended output change: `go test -run TestGoldenFiles -update`, then review the diff.
@@ -33,15 +32,10 @@
 - `S3_CHECKSUM_MODE`: `when_required` (default) or `when_supported`. Many S3-compatible services reject the CRC trailer checksums newer SDKs send by default.
 - The five first variables set: S3. None: local. Partial: error listing variable names only.
 
-## Purge and warm lists
+## Cache refresh
 
-- Written after the run (also after an interrupted one), one URL per line, sorted, deduplicated. An empty list is an empty file.
-- `-purge-list <path>`: absolute URLs whose content changed this run.
-  - Data API URLs (`-api-url`, default the public API host): every mutable object actually uploaded (index, catalog, compare, advisories, retractions, feed, sitemaps, stats). Never per-version files: immutable.
-  - Site URLs (`-site-url`): `/m/<module>/` and `/badge/<module>.svg` per module whose `@index.json` changed; `/top/` when any index changed; `/feed/` and `/feed.xml` when `feed.json` changed; `/sitemaps/index.xml`, `recent*.xml`, `hubs-*.xml` when uploaded. Weekly `versions-*.xml` are frozen: not listed.
-  - Marker line `# compare-changed` (sorts first) when `compare.json` or any module of a compared pair changed. Compare slugs live in the server, so the CDN job expands it.
-- `-warm-list <path>`: `/m/<module>/@<version>/` of each per-version file created this run. Never cached before, so never purged.
-- The weekly stats file changes on every run (fetch and cache counters), so it is always in the purge list. The catalog changes whenever `generated` does.
+- The crawler writes no URL lists. Cloudflare cache tags set by the server, plus a short edge TTL on the data API's mutable files, refresh the cache.
+- `-site-url` stays: sitemaps need the SSR site base URL.
 
 ## Gates
 
