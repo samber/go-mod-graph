@@ -1,5 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+// Shared design tokens, navbar and footer. Vite hashes the file name: a deploy never meets a stale copy.
+import './site-chrome.css'
 import './index.css'
 import App from './App.tsx'
 import posthog from 'posthog-js'

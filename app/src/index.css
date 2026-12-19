@@ -3,7 +3,7 @@
    ============================================ */
 
 :root {
-  /* Colors - neutrals and accent: aliases of the shared tokens in public/site-chrome.css (light and dark) */
+  /* Colors - neutrals and accent: aliases of the shared tokens in src/site-chrome.css (light and dark) */
   --color-primary: var(--text);
   --color-primary-dark: var(--text);
   --color-primary-light: var(--text-2);

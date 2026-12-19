@@ -85,6 +85,8 @@ const (
 	vulnDBURL      = "https://pkg.go.dev/vuln/"
 	osvURL         = "https://osv.dev/vulnerability/"
 	pkgGoDevURL    = "https://pkg.go.dev/"
+	// legacyChromeCache applies to the unhashed /site-chrome.css, kept for HTML cached before hashing.
+	legacyChromeCache = "public, max-age=300"
 	// advisoryLabel is the honest name of advisory data: version-based, no reachability analysis.
 	advisoryLabel = "Known advisories in selected dependency versions"
 )
@@ -97,6 +99,11 @@ var siteCSS []byte
 
 //go:embed static/theme.js
 var themeJS []byte
+
+// chromeCSS is a copy of app/src/site-chrome.css (the SPA imports the original): a test keeps them equal.
+//
+//go:embed static/site-chrome.css
+var chromeCSS []byte
 
 // RenderObserver receives render events for metrics.
 type RenderObserver interface {
@@ -123,18 +130,20 @@ type Options struct {
 
 // Handlers serves every SSR route.
 type Handlers struct {
-	store     *data.Store
-	log       *slog.Logger
-	obs       RenderObserver
-	siteURL   string
-	token     [sha256.Size]byte
-	hasToken  bool
-	templates map[string]*template.Template
-	cssPath   string
-	css       []byte
-	cssETag   string
-	jsPath    string
-	jsETag    string
+	store      *data.Store
+	log        *slog.Logger
+	obs        RenderObserver
+	siteURL    string
+	token      [sha256.Size]byte
+	hasToken   bool
+	templates  map[string]*template.Template
+	cssPath    string
+	css        []byte
+	cssETag    string
+	jsPath     string
+	chromePath string
+	chromeETag string
+	jsETag     string
 }
 
 // New parses the embedded templates and hashes the stylesheet.
@@ -159,6 +168,9 @@ func New(o Options) (*Handlers, error) {
 	h.css = siteCSS
 	h.cssETag = `"` + hex.EncodeToString(sum[:8]) + `"`
 	h.cssPath = "/assets/site." + hex.EncodeToString(sum[:4]) + ".css"
+	chromeSum := sha256.Sum256(chromeCSS)
+	h.chromeETag = `"` + hex.EncodeToString(chromeSum[:8]) + `"`
+	h.chromePath = "/assets/site-chrome." + hex.EncodeToString(chromeSum[:4]) + ".css"
 	jsSum := sha256.Sum256(themeJS)
 	h.jsETag = `"` + hex.EncodeToString(jsSum[:8]) + `"`
 	h.jsPath = "/assets/theme." + hex.EncodeToString(jsSum[:4]) + ".js"
@@ -178,6 +190,9 @@ func New(o Options) (*Handlers, error) {
 // CSSPath is the hashed URL of the stylesheet.
 func (h *Handlers) CSSPath() string { return h.cssPath }
 
+// ChromePath is the hashed URL of the shared tokens, navbar and footer stylesheet.
+func (h *Handlers) ChromePath() string { return h.chromePath }
+
 // JSPath is the hashed URL of the theme toggle script, the only client JS of the SSR pages.
 func (h *Handlers) JSPath() string { return h.jsPath }
 
@@ -185,6 +200,9 @@ func (h *Handlers) JSPath() string { return h.jsPath }
 func (h *Handlers) Register(mux *http.ServeMux) {
 	ro := httpx.ReadOnly
 	mux.Handle("GET "+h.cssPath, httpx.Named(httpx.HandlerAsset, http.HandlerFunc(h.serveCSS)))
+	mux.Handle("GET "+h.chromePath, httpx.Named(httpx.HandlerAsset, http.HandlerFunc(h.serveChrome)))
+	// Unhashed URL for HTML cached before the hashed one existed: short max-age, so it never outlives a deploy by long.
+	mux.Handle("GET /site-chrome.css", httpx.Named(httpx.HandlerAsset, http.HandlerFunc(h.serveLegacyChrome)))
 	mux.Handle("GET "+h.jsPath, httpx.Named(httpx.HandlerAsset, http.HandlerFunc(h.serveJS)))
 	// ServeMux would answer a missing trailing slash with a 307; the spec asks for a 301 (§6).
 	slashRedirects := map[string]string{"/m": httpx.HandlerModuleHub, "/compare": httpx.HandlerCompare, "/top": httpx.HandlerTop, "/feed": httpx.HandlerFeed}
@@ -215,6 +233,15 @@ func (h *Handlers) serveCSS(w http.ResponseWriter, r *http.Request) {
 	serveImmutable(w, r, "text/css; charset=utf-8", h.cssETag, "site.css", h.css)
 }
 
+func (h *Handlers) serveChrome(w http.ResponseWriter, r *http.Request) {
+	serveImmutable(w, r, "text/css; charset=utf-8", h.chromeETag, "site-chrome.css", chromeCSS)
+}
+
+func (h *Handlers) serveLegacyChrome(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", legacyChromeCache)
+	serveImmutable(w, r, "text/css; charset=utf-8", h.chromeETag, "site-chrome.css", chromeCSS)
+}
+
 func (h *Handlers) serveJS(w http.ResponseWriter, r *http.Request) {
 	serveImmutable(w, r, "text/javascript; charset=utf-8", h.jsETag, "theme.js", themeJS)
 }
@@ -227,7 +254,9 @@ func serveImmutable(w http.ResponseWriter, r *http.Request, contentType, etag, n
 		return
 	}
 	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	if w.Header().Get("Cache-Control") == "" {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	}
 	w.Header().Set("ETag", etag)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(body))
@@ -354,6 +383,7 @@ type head struct {
 	NoIndex     bool
 	JSONLD      template.JS
 	CSS         string
+	ChromeCSS   string
 	JS          string
 	// Section is the navbar link of the current page ("top", "feed"), empty elsewhere.
 	Section  string
@@ -362,7 +392,7 @@ type head struct {
 }
 
 func (h *Handlers) head(title, description, canonicalPath string, noindex bool) head {
-	hd := head{Title: title, Description: description, NoIndex: noindex, CSS: h.cssPath, JS: h.jsPath, SiteName: SiteName, OGImage: h.siteURL + "/overview.png"}
+	hd := head{Title: title, Description: description, NoIndex: noindex, CSS: h.cssPath, ChromeCSS: h.chromePath, JS: h.jsPath, SiteName: SiteName, OGImage: h.siteURL + "/overview.png"}
 	if canonicalPath != "" {
 		hd.Canonical = h.absolute(canonicalPath)
 	}

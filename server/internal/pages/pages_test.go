@@ -788,7 +788,7 @@ func TestNavbarContent(t *testing.T) {
 	require.Less(t, strings.Index(nav, `class="site-github"`), strings.Index(nav, `id="theme-toggle"`), "the toggle is the rightmost control")
 	require.NotContains(t, nav, `aria-current`, "a module page is none of the three sections")
 	require.NotContains(t, body, "Interactive graph")
-	require.Contains(t, body, `<link rel="stylesheet" href="/site-chrome.css">`)
+	require.Contains(t, body, `<link rel="stylesheet" href="`+e.pages.ChromePath()+`">`)
 	foot := chromeBlock(t, body, `<footer class="site-footer">`, `</footer>`)
 	for _, want := range []string{`>Top modules</a>`, `>Recent releases</a>`, `>GitHub</a>`, `>Sponsor</a>`, "CC-BY 4.0", "OSV.dev"} {
 		require.Contains(t, foot, want)
@@ -830,4 +830,39 @@ func TestEveryGoldenPageIsUnderTheHTMLBudget(t *testing.T) {
 		require.NoError(t, err)
 		require.Less(t, len(b), maxHTMLBytes, f)
 	}
+}
+
+// Browsers and the CDN keep assets for a long time: every stylesheet and script an SSR page references
+// must carry its content hash in the URL, or a deploy serves new HTML with an old file.
+func TestEveryReferencedAssetIsHashedAndImmutable(t *testing.T) {
+	e := newEnv(t, "")
+	ref := regexp.MustCompile(`<link rel="stylesheet" href="([^"]+)">|<script src="([^"]+)"`)
+	hashed := regexp.MustCompile(`^/assets/[a-z-]+\.[0-9a-f]{8}\.(css|js)$`)
+	for _, p := range []string{hubLo, versionLo, comparePath, "/top/", "/feed/", "/feed/2026-W07/", "/nope/"} {
+		body := e.get(p).Body.String()
+		refs := ref.FindAllStringSubmatch(body, -1)
+		require.GreaterOrEqual(t, len(refs), 3, "site-chrome.css, site.css and theme.js in %s", p)
+		for _, m := range refs {
+			url := m[1] + m[2]
+			require.Regexp(t, hashed, url, "unhashed asset in %s", p)
+			rec := e.get(url)
+			require.Equal(t, http.StatusOK, rec.Code, url)
+			require.Equal(t, "public, max-age=31536000, immutable", rec.Header().Get("Cache-Control"), url)
+		}
+	}
+}
+
+func TestLegacyChromeURLIsShortLived(t *testing.T) {
+	e := newEnv(t, "")
+	rec := e.get("/site-chrome.css")
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "public, max-age=300", rec.Header().Get("Cache-Control"))
+	require.Equal(t, e.get(e.pages.ChromePath()).Body.String(), rec.Body.String())
+}
+
+// The SPA imports app/src/site-chrome.css; the server embeds a copy. They must stay identical.
+func TestEmbeddedChromeCSSMatchesTheSPASource(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "..", "app", "src", "site-chrome.css"))
+	require.NoError(t, err)
+	require.Equal(t, string(src), string(newEnv(t, "").pages.ChromeCSSForTest()), "copy app/src/site-chrome.css to server/internal/pages/static/site-chrome.css")
 }

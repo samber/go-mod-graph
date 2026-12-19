@@ -7,8 +7,8 @@
 <meta name="description" content="Popular Go modules ranked by how many crawled modules depend on them, with links to every dependency graph.">
 <link rel="canonical" href="https://go-mod-graph.samber.dev/top/">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
-<link rel="stylesheet" href="/site-chrome.css">
-<link rel="stylesheet" href="/assets/site.d26453c5.css">
+<link rel="stylesheet" href="/assets/site-chrome.4efe1e95.css">
+<link rel="stylesheet" href="/assets/site.33c3667c.css">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Go Module Dependency Graph">
 <meta property="og:title" content="Top Go modules and their dependencies | Go Module Dependency Graph">

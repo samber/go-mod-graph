@@ -13,3 +13,6 @@ func GraphSVGForTest(v *data.Version) template.HTML {
 
 // CSSForTest returns the embedded stylesheet.
 func (h *Handlers) CSSForTest() []byte { return h.css }
+
+// ChromeCSSForTest returns the embedded shared stylesheet.
+func (h *Handlers) ChromeCSSForTest() []byte { return chromeCSS }

@@ -1,4 +1,4 @@
-/* Logo styles (the navbar itself lives in public/site-chrome.css). */
+/* Logo styles (the navbar itself lives in src/site-chrome.css). */
 .app-logo {
   display: block;
   flex-shrink: 0;

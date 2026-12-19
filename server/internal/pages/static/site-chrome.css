@@ -1,0 +1,46 @@
+/* Design tokens, navbar and footer shared by the SPA (app/index.html) and every server-rendered page.
+   Keep the markup of both in sync: a Go test compares them. One accent, one cool neutral family (slate),
+   one radius scale, light and dark themes. Dark applies with the .dark class (set by the theme toggle)
+   or, without a stored choice, with prefers-color-scheme. */
+:root{--page-w:72rem;--page-pad:1.5rem;--nav-h:60px;--r-1:6px;--r-2:8px;--r-3:12px;
+--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Oxygen,Ubuntu,Cantarell,sans-serif;
+--mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+--bg:#f8fafc;--surface:#f1f5f9;--surface-2:#e8edf4;--border:#d9e0ea;--border-strong:#c3cdda;
+--text:#0f172a;--text-2:#334155;--text-3:#526077;
+--accent:#2b5cb0;--accent-hover:#214a90;--accent-soft:#e8eef8;--accent-border:#c3d3ee;--on-accent:#f8fafc;
+--danger:#b42318;--danger-bg:#fdf1ef;--danger-border:#f3c9c4;--ok:#1a7f4b;--ok-bg:#e8f5ee;
+color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not(.light){--bg:#0f172a;--surface:#151f33;--surface-2:#1c283f;--border:#27344c;--border-strong:#35445f;--text:#e2e8f0;--text-2:#cbd5e1;--text-3:#94a3b8;--accent:#7ea8e8;--accent-hover:#a2c1f0;--accent-soft:#16233d;--accent-border:#2a4572;--on-accent:#0f172a;--danger:#f4a29a;--danger-bg:#2a1517;--danger-border:#5a2a2d;--ok:#6fcf97;--ok-bg:#12261c;color-scheme:dark}
+:root:not(.light) .theme-toggle .i-moon{display:none}:root:not(.light) .theme-toggle .i-sun{display:block}}
+:root.dark{--bg:#0f172a;--surface:#151f33;--surface-2:#1c283f;--border:#27344c;--border-strong:#35445f;--text:#e2e8f0;--text-2:#cbd5e1;--text-3:#94a3b8;--accent:#7ea8e8;--accent-hover:#a2c1f0;--accent-soft:#16233d;--accent-border:#2a4572;--on-accent:#0f172a;--danger:#f4a29a;--danger-bg:#2a1517;--danger-border:#5a2a2d;--ok:#6fcf97;--ok-bg:#12261c;color-scheme:dark}
+:root.dark .theme-toggle .i-moon{display:none}:root.dark .theme-toggle .i-sun{display:block}
+
+.site-nav-bar{background:var(--bg);color:var(--text);border-bottom:1px solid var(--border);font-family:var(--sans);line-height:1.4;position:relative;z-index:200}
+.site-nav-inner{box-sizing:border-box;max-width:var(--page-w);height:var(--nav-h);margin:0 auto;padding:0 var(--page-pad);display:flex;align-items:center;gap:.5rem}
+.site-brand{display:flex;align-items:center;gap:.6rem;flex:0 0 auto;color:var(--text);font-weight:650;font-size:1rem;letter-spacing:-.01em;text-decoration:none;white-space:nowrap}
+.site-brand img{display:block;width:28px;height:28px}
+.site-brand-short{display:none}
+.site-links{display:flex;gap:.25rem;margin-left:1rem;min-width:0}
+.site-links a,.site-actions a,.site-actions button{display:flex;align-items:center;justify-content:center;padding:.4rem .75rem;border:0;border-radius:var(--r-2);background:none;color:var(--text-2);font:inherit;font-size:.9375rem;text-decoration:none;cursor:pointer;transition:background-color .12s,color .12s}
+.site-links a:hover,.site-actions a:hover,.site-actions button:hover{background:var(--surface-2);color:var(--text)}
+.site-links a[aria-current=page]{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.site-actions,#nav-actions{display:flex;align-items:center;gap:.25rem}
+.site-actions{margin-left:auto}
+.site-actions a,.site-actions button{padding:.4rem}
+.site-nav-bar :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* The toggle needs JS: hidden (but laid out) until a script marks the page with .js. */
+.theme-toggle{visibility:hidden}.js .theme-toggle{visibility:visible}
+.theme-toggle .i-sun{display:none}
+
+.site-footer{background:var(--bg);color:var(--text-3);border-top:1px solid var(--border);font-family:var(--sans);font-size:.875rem;line-height:1.6}
+.site-footer-inner{box-sizing:border-box;max-width:var(--page-w);margin:0 auto;padding:2rem var(--page-pad)}
+.site-footer p{margin:.5rem 0 0;max-width:65ch}
+.site-footer nav{display:flex;flex-wrap:wrap;gap:.25rem 1.5rem;font-weight:500}
+.site-footer a{color:var(--accent);text-underline-offset:.15em}
+.site-footer a:hover{color:var(--accent-hover)}
+/* The SPA hides the footer while a graph fills the viewport. */
+.has-graph .site-footer{display:none}
+
+@media(max-width:640px){.site-nav-inner{--page-pad:1rem}.site-brand-name{display:none}.site-brand-short{display:inline}.site-links{margin-left:.25rem}.site-links a{padding:.35rem .5rem;font-size:.875rem}}
+@media(max-width:480px){.site-brand-short{display:none}}
+@media(prefers-reduced-motion:reduce){.site-links a,.site-actions a,.site-actions button{transition:none}}
