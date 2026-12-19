@@ -26,7 +26,7 @@ Start the Go server and the frontend dev server:
 ```bash
 # Terminal 1: Go server (http://localhost:8080)
 cd server
-go run .
+TRUSTED_ORIGINS=http://localhost:5173 go run .
 
 # Terminal 2: frontend dev server, pointed at the Go server
 cd app

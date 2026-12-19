@@ -15,7 +15,7 @@
 ## Env vars
 
 - `PORT` (default `8080`).
-- `TRUSTED_ORIGINS`: comma list of browser origins that get CORS headers. Default `https://go-mod-graph.samber.dev,http://localhost:5173`. Replaces `ALLOWED_ORIGINS`.
+- `TRUSTED_ORIGINS`: comma list, validated as origins. Only the FIRST entry is used: it is the static `Access-Control-Allow-Origin` of every `/proxy` response. Default `https://go-mod-graph.samber.dev,http://localhost:5173`. Local dev: `TRUSTED_ORIGINS=http://localhost:5173`. Replaces `ALLOWED_ORIGINS`.
 - `METRICS_USER`, `METRICS_PASSWORD`: `/metrics` basic auth.
 - `GOMEMLIMIT`: set on Clever Cloud (Go runtime, not read by code).
 
@@ -34,7 +34,7 @@
 
 - Full build from repo root: `make build` (app build, copy into `internal/spa/dist`, `go build` to `server/bin/server`).
 - Tests: `cd server && go test -race -count=1 ./...`.
-- Run without embedded SPA: `cd server && go run .`.
+- Run without embedded SPA: `cd server && TRUSTED_ORIGINS=http://localhost:5173 go run .`.
 - Dev SPA against this server: `cd app && VITE_GO_MOD_PROXY_URL=http://localhost:8080 npm run dev`.
 
 ## Gates
@@ -66,6 +66,6 @@ Run all before saying done:
 - `SafeDialer` resolves the host, refuses private, loopback, link-local, multicast, CGNAT, metadata, NAT64, 6to4 ranges, then dials the vetted IP. Redirects (max 3) go through the same checks.
 - Response `Content-Type` is derived from the path, never copied. `nosniff`, `Content-Security-Policy: sandbox`, `Content-Disposition: attachment` on `.zip`.
 - Caps: 10 MB text, 500 MB zip, 10 s connect, 30 s total.
-- Browser-side access control is CORS only. `curl` is not stopped by it: Cloudflare rate limiting must cover `/proxy`.
-- Responses vary by `Origin`: Cloudflare must not serve a cached response made for another origin (see PR notes).
+- Browser-side access control is CORS only: a page on another origin is blocked by the browser. `curl` is not stopped by it: Cloudflare rate limiting must cover `/proxy`.
+- `/proxy` responses never depend on the request `Origin` (static CORS header, no `Vary: Origin`, preflight answers the same), so shared caches such as Cloudflare Free can store them safely. After cutover the SPA is same-origin and needs no CORS.
 - Logs hold no IP, raw UA, raw Referer, path or query.

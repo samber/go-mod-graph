@@ -89,7 +89,7 @@ func newEnv(t *testing.T, upstream http.HandlerFunc, tweak func(*Options)) *test
 		},
 	}, &tls.Config{RootCAs: pool, ServerName: "example.com", MinVersion: tls.VersionTLS12})
 
-	opts := Options{TrustedOrigins: []string{trustedOrigin, "http://localhost:5173"}, Client: client, Observer: env.obs}
+	opts := Options{AllowOrigin: trustedOrigin, Client: client, Observer: env.obs}
 	if tweak != nil {
 		tweak(&opts)
 	}
@@ -237,45 +237,75 @@ func TestMethods(t *testing.T) {
 	}
 }
 
-func TestCORS(t *testing.T) {
-	tests := []struct {
-		name     string
-		method   string
-		origin   string
-		wantACAO string
-	}{
-		{"trusted origin is echoed", http.MethodGet, trustedOrigin, trustedOrigin},
-		{"second trusted origin is echoed", http.MethodGet, "http://localhost:5173", "http://localhost:5173"},
-		{"untrusted origin gets no CORS header but is served", http.MethodGet, untrustedOrigin, ""},
-		{"no origin (curl) gets no CORS header", http.MethodGet, "", ""},
-		{"origin differing by scheme is untrusted", http.MethodGet, "http://go-mod-graph.samber.dev", ""},
-		{"origin differing by port is untrusted", http.MethodGet, "http://localhost:5174", ""},
-		{"origin null is untrusted", http.MethodGet, "null", ""},
-		{"trusted origin on HEAD", http.MethodHead, trustedOrigin, trustedOrigin},
-		{"trusted preflight", http.MethodOptions, trustedOrigin, trustedOrigin},
-		{"untrusted preflight", http.MethodOptions, untrustedOrigin, ""},
+// The CORS headers must not depend on the request: shared caches (Cloudflare Free ignores
+// Vary: Origin) would otherwise serve a response made for one caller to another.
+func TestCORSHeadersAreIdenticalForEveryOrigin(t *testing.T) {
+	origins := []string{
+		"", trustedOrigin, "http://localhost:5173", untrustedOrigin,
+		"http://go-mod-graph.samber.dev", "null", "https://" + strings.Repeat("a", 300) + ".example",
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodOptions} {
+		t.Run(method, func(t *testing.T) {
 			env := newEnv(t, respondText("ok"), nil)
-			rec := env.do(tt.method, listPath, "https://mirror.test", tt.origin)
-			assert.Equal(t, tt.wantACAO, rec.Header().Get("Access-Control-Allow-Origin"))
-			assert.Contains(t, rec.Header().Values("Vary"), "Origin")
-			assert.NotEqual(t, "*", rec.Header().Get("Access-Control-Allow-Origin"))
-			if tt.method == http.MethodOptions && tt.wantACAO != "" {
-				assert.Equal(t, "GET, HEAD, OPTIONS", rec.Header().Get("Access-Control-Allow-Methods"))
-				assert.NotEmpty(t, rec.Header().Get("Access-Control-Max-Age"))
+			var want http.Header
+			for _, origin := range origins {
+				rec := env.do(method, listPath, "https://mirror.test", origin)
+				got := rec.Header().Clone()
+				got.Del("Date")
+				if want == nil {
+					want = got
+					assert.Equal(t, trustedOrigin, got.Get("Access-Control-Allow-Origin"))
+					continue
+				}
+				assert.Equal(t, want, got, "origin %q", origin)
 			}
 		})
 	}
 }
 
+func TestCORSNeverEchoesOriginNorVaries(t *testing.T) {
+	env := newEnv(t, respondText("ok"), nil)
+	for _, origin := range []string{"", trustedOrigin, untrustedOrigin} {
+		rec := env.do(http.MethodGet, listPath, "https://mirror.test", origin)
+		assert.Equal(t, trustedOrigin, rec.Header().Get("Access-Control-Allow-Origin"), "origin %q", origin)
+		assert.NotEqual(t, "*", rec.Header().Get("Access-Control-Allow-Origin"))
+		assert.Empty(t, rec.Header().Values("Vary"), "the response does not depend on Origin")
+	}
+}
+
+func TestPreflightAnswersTheSameForAnyOrigin(t *testing.T) {
+	env := newEnv(t, respondText("ok"), nil)
+	for _, origin := range []string{"", trustedOrigin, untrustedOrigin} {
+		rec := env.do(http.MethodOptions, listPath, "https://mirror.test", origin)
+		assert.Equal(t, http.StatusNoContent, rec.Code, origin)
+		assert.Equal(t, trustedOrigin, rec.Header().Get("Access-Control-Allow-Origin"), origin)
+		assert.Equal(t, "GET, HEAD, OPTIONS", rec.Header().Get("Access-Control-Allow-Methods"), origin)
+		assert.Equal(t, "Content-Type", rec.Header().Get("Access-Control-Allow-Headers"), origin)
+		assert.NotEmpty(t, rec.Header().Get("Access-Control-Max-Age"), origin)
+	}
+	assert.Zero(t, env.hits.Load())
+}
+
+func TestForeignOriginIsStillServedForNonBrowserClients(t *testing.T) {
+	env := newEnv(t, respondText("ok"), nil)
+	rec := env.do(http.MethodGet, listPath, "https://mirror.test", untrustedOrigin)
+	assert.Equal(t, http.StatusOK, rec.Code, "CORS is enforced by browsers; curl is limited by shape and rate limits")
+}
+
+func TestNoAllowOriginMeansNoCORSHeader(t *testing.T) {
+	env := newEnv(t, respondText("ok"), func(o *Options) { o.AllowOrigin = "" })
+	rec := env.do(http.MethodGet, listPath, "https://mirror.test", trustedOrigin)
+	assert.Empty(t, rec.Header().Get("Access-Control-Allow-Origin"))
+}
+
 func TestCORSHeaderOnErrorResponses(t *testing.T) {
 	env := newEnv(t, respondText("ok"), nil)
-	rec := env.do(http.MethodGet, "/etc/passwd", "", trustedOrigin)
-	require.Equal(t, http.StatusBadRequest, rec.Code)
-	assert.Equal(t, trustedOrigin, rec.Header().Get("Access-Control-Allow-Origin"),
-		"browsers must be able to read the error status")
+	for _, origin := range []string{"", untrustedOrigin} {
+		rec := env.do(http.MethodGet, "/etc/passwd", "", origin)
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.Equal(t, trustedOrigin, rec.Header().Get("Access-Control-Allow-Origin"),
+			"browsers must be able to read the error status")
+	}
 }
 
 func TestRejectsNonProtocolPaths(t *testing.T) {

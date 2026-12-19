@@ -19,7 +19,9 @@ const (
 
 // Config holds every setting read from the environment.
 type Config struct {
-	Port           string
+	Port string
+	// TrustedOrigins is the TRUSTED_ORIGINS list. /proxy sends only the first entry as its static
+	// Access-Control-Allow-Origin; the others are validated but unused.
 	TrustedOrigins []string
 	// MetricsUser and MetricsPassword protect /metrics. When either is empty the route is not served.
 	MetricsUser     string
@@ -37,6 +39,9 @@ func Load(getenv func(string) string) (Config, error) {
 	origins := []string{DefaultProductionOrigin, DefaultDevOrigin}
 	if raw := strings.TrimSpace(getenv("TRUSTED_ORIGINS")); raw != "" {
 		origins = splitList(raw)
+	}
+	if len(origins) == 0 {
+		return Config{}, fmt.Errorf("TRUSTED_ORIGINS: no origin in %q", getenv("TRUSTED_ORIGINS"))
 	}
 	for _, o := range origins {
 		if err := validateOrigin(o); err != nil {

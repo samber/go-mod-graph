@@ -76,9 +76,9 @@ func NewHandler(cfg config.Config, d Deps) (http.Handler, error) {
 
 	mux := http.NewServeMux()
 	mux.Handle("/proxy", httpx.Named(httpx.HandlerProxy, proxy.New(proxy.Options{
-		TrustedOrigins: cfg.TrustedOrigins,
-		Client:         d.ProxyClient,
-		Observer:       m.ProxyObserver(),
+		AllowOrigin: firstOrigin(cfg.TrustedOrigins), // first entry only: see proxy.setCORS
+		Client:      d.ProxyClient,
+		Observer:    m.ProxyObserver(),
 	})))
 	mux.Handle("/health", httpx.Named(httpx.HandlerHealth, httpx.ReadOnly(NewHealth(time.Now()))))
 
@@ -103,6 +103,14 @@ func NewHandler(cfg config.Config, d Deps) (http.Handler, error) {
 		Classifier: classifier, Recorder: m, Logger: logger, Sample: d.Sample,
 	})
 	return instrument(httpx.Recover(logger)(mux)), nil
+}
+
+// firstOrigin returns the first TRUSTED_ORIGINS entry, or "" (no CORS header) for an empty list.
+func firstOrigin(origins []string) string {
+	if len(origins) == 0 {
+		return ""
+	}
+	return origins[0]
 }
 
 // Run serves handler on addr until ctx is cancelled, then drains in-flight requests.

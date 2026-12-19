@@ -5,7 +5,7 @@ Goal: rank go-mod-graph.samber.dev for "<module> dependencies", "<module> <versi
 ## 0. Decisions
 
 - Metrics include aggregate human + AI-referral counters, in public code.
-- `/proxy`: upstream stays open (no allowlist), hardened by CORS trusted origins + request/response shape (§5).
+- `/proxy`: upstream stays open (no allowlist), hardened by a static CORS origin + request/response shape (§5).
 - Metrics: `/metrics` with basic auth, scraped by Clever Cloud.
 - Regions: Clever Cloud app in EU. B2 bucket in US: acceptable, Cloudflare caches `api.` reads; full cold miss adds one transatlantic hop (~80–100 ms).
 - Launch with 10 seeds (`seeds.txt`), grow after Search Console shows indexation.
@@ -123,7 +123,7 @@ SPA renders ReactFlow canvas from client-side fetches: search engines see empty 
 
 - Go, `html/template`, one Clever Cloud app replacing current proxy app. Routes in §2. Existing `/proxy` and `/health` handlers kept as-is.
 - `/proxy` hardening (must ship before DNS cutover). Upstream stays open: any public mirror allowed (dependencies can live on other GOPROXY mirrors), no allowlist. Risk reduced by shape, not host:
-  1. **CORS**: `Access-Control-Allow-Origin` echoes request `Origin` only when in `TRUSTED_ORIGINS` (default `https://go-mod-graph.samber.dev`, `http://localhost:5173`); else no CORS header. Stops other websites using proxy from browsers (not `curl`; items 2–6 do). Replaces today's `ALLOWED_ORIGINS` default `*`.
+  1. **CORS**: every response carries the same static `Access-Control-Allow-Origin`: the first entry of `TRUSTED_ORIGINS` (default `https://go-mod-graph.samber.dev`). Never echoed from the request, no `Vary: Origin`, preflight answers identically, so Cloudflare (Free ignores `Vary: Origin`) can cache `/proxy` safely. Browsers on other origins are blocked (not `curl`; items 2–6 do). After cutover the SPA is same-origin and needs no CORS; local dev uses `TRUSTED_ORIGINS=http://localhost:5173`. Replaces today's `ALLOWED_ORIGINS` default `*`.
   2. **Methods**: `GET`, `HEAD`, `OPTIONS` only (today also forwards `POST` and any method).
   3. **Path shape**: only GOPROXY protocol paths: `/<escaped-module>/@v/list`, `/@v/<escaped-version>.info|.mod|.zip`, `/<escaped-module>/@latest`. Anything else ⇒ 400. No query string forwarded.
   4. **Upstream URL**: `https` only, no credentials in URL, no IP-literal host. Dialer resolves host, refuses private, loopback, link-local, multicast, cloud-metadata ranges (SSRF). Redirects re-checked with same rule, max 3.

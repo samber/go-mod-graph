@@ -18,14 +18,14 @@ Upstreams must be `https` and resolve to public addresses.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `PORT` | `8080` | Listen port |
-| `TRUSTED_ORIGINS` | `https://go-mod-graph.samber.dev,http://localhost:5173` | Origins that get CORS headers on `/proxy` |
+| `TRUSTED_ORIGINS` | `https://go-mod-graph.samber.dev,http://localhost:5173` | Comma list; the FIRST entry is the static `Access-Control-Allow-Origin` of every `/proxy` response (never echoed) |
 | `METRICS_USER`, `METRICS_PASSWORD` | unset | `/metrics` basic auth. Unset: route disabled |
 
 ## Development
 
 ```bash
 # Go server only (SPA not embedded): http://localhost:8080
-cd server && go run .
+cd server && TRUSTED_ORIGINS=http://localhost:5173 go run .
 
 # Frontend dev server pointed at it
 cd app && VITE_GO_MOD_PROXY_URL=http://localhost:8080 npm run dev

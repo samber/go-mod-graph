@@ -32,6 +32,7 @@ func TestLoad(t *testing.T) {
 			},
 		},
 		{name: "blank port falls back", env: map[string]string{"PORT": "  "}, want: Config{Port: "8080", TrustedOrigins: defaults}},
+		{name: "only separators refused", env: map[string]string{"TRUSTED_ORIGINS": " , ,"}, wantErr: true},
 		{name: "wildcard origin refused", env: map[string]string{"TRUSTED_ORIGINS": "*"}, wantErr: true},
 		{name: "origin with path refused", env: map[string]string{"TRUSTED_ORIGINS": "https://a.example/x"}, wantErr: true},
 		{name: "origin without scheme refused", env: map[string]string{"TRUSTED_ORIGINS": "a.example"}, wantErr: true},

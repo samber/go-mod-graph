@@ -121,6 +121,25 @@ func TestRoutes(t *testing.T) {
 	})
 }
 
+func TestProxyCORSUsesFirstTrustedOriginOnly(t *testing.T) {
+	cfg := config.Config{Port: "0", TrustedOrigins: []string{"https://first.example", "http://localhost:5173"}}
+	h := newTestHandler(t, cfg, nil)
+	for _, origin := range []string{"", "http://localhost:5173", "https://evil.example"} {
+		rec := get(h, "/proxy?path=/etc/passwd", func(r *http.Request) {
+			if origin != "" {
+				r.Header.Set("Origin", origin)
+			}
+		})
+		assert.Equal(t, "https://first.example", rec.Header().Get("Access-Control-Allow-Origin"), "origin %q", origin)
+		assert.Empty(t, rec.Header().Values("Vary"))
+	}
+}
+
+func TestFirstOrigin(t *testing.T) {
+	assert.Equal(t, "", firstOrigin(nil))
+	assert.Equal(t, "a", firstOrigin([]string{"a", "b"}))
+}
+
 func TestMetricsRouteAuth(t *testing.T) {
 	h := newTestHandler(t, withMetrics, nil)
 

@@ -75,8 +75,9 @@ func (nopObserver) Done(string, int, time.Duration, int64) {}
 
 // Options configures a Handler. Zero values select the production defaults.
 type Options struct {
-	// TrustedOrigins are the browser origins that get CORS headers.
-	TrustedOrigins []string
+	// AllowOrigin is the single browser origin named in Access-Control-Allow-Origin on every
+	// response. Empty sends no CORS header.
+	AllowOrigin string
 	// Client performs upstream requests. Defaults to NewClient(SafeDialer{}, nil).
 	Client   *http.Client
 	Observer Observer
@@ -88,7 +89,7 @@ type Options struct {
 
 // Handler serves /proxy.
 type Handler struct {
-	trusted      map[string]struct{}
+	allowOrigin  string
 	client       *http.Client
 	observer     Observer
 	maxText      int64
@@ -99,15 +100,12 @@ type Handler struct {
 // New builds a Handler.
 func New(opts Options) *Handler {
 	h := &Handler{
-		trusted:      make(map[string]struct{}, len(opts.TrustedOrigins)),
+		allowOrigin:  opts.AllowOrigin,
 		client:       opts.Client,
 		observer:     opts.Observer,
 		maxText:      opts.MaxTextBytes,
 		maxZip:       opts.MaxZipBytes,
 		totalTimeout: opts.TotalTimeout,
-	}
-	for _, o := range opts.TrustedOrigins {
-		h.trusted[o] = struct{}{}
 	}
 	if h.client == nil {
 		h.client = NewClient(SafeDialer{}, nil)
@@ -180,7 +178,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.observer.Done(hostClass, rec.status, time.Since(start), rec.bytes)
 	}()
 
-	h.setCORS(rec, r)
+	h.setCORS(rec)
 
 	switch r.Method {
 	case http.MethodOptions:
@@ -339,16 +337,13 @@ func parseUpstreamBase(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-// setCORS echoes the request Origin only when it is trusted. Vary: Origin is always set because
-// the response differs per Origin; caches must key on it.
-func (h *Handler) setCORS(w http.ResponseWriter, r *http.Request) {
-	w.Header().Add("Vary", "Origin")
-	origin := r.Header.Get("Origin")
-	if origin == "" {
-		return
-	}
-	if _, ok := h.trusted[origin]; ok {
-		w.Header().Set("Access-Control-Allow-Origin", origin)
+// setCORS sends the same static Access-Control-Allow-Origin on every response, whatever Origin the
+// request carries. A response that never depends on the request can sit in any shared cache
+// (Cloudflare Free ignores Vary: Origin, so an echoed origin could be cached for the wrong caller).
+// The browser enforces the policy: a page on another origin sees a mismatching header and is blocked.
+func (h *Handler) setCORS(w http.ResponseWriter) {
+	if h.allowOrigin != "" {
+		w.Header().Set("Access-Control-Allow-Origin", h.allowOrigin)
 	}
 }
 
