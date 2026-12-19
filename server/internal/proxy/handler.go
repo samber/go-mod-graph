@@ -70,7 +70,7 @@ type Observer interface {
 
 type nopObserver struct{}
 
-func (nopObserver) Rejected(string)                       {}
+func (nopObserver) Rejected(string)                        {}
 func (nopObserver) Done(string, int, time.Duration, int64) {}
 
 // Options configures a Handler. Zero values select the production defaults.
@@ -241,7 +241,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.failUpstream(rec, err)
 		return
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }() // read side only: a close error carries no information we can act on
 
 	h.relay(rec, r, resp, target)
 }
