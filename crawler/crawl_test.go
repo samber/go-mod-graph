@@ -25,7 +25,7 @@ const (
 
 	// Keys of the escaped test modules.
 	rootDir = "v1/modules/github.com/example/!root/"
-	depRaw  = "github.com/!dep/!lib/@v/v1.0.0-!r!c.1"
+	depRaw  = "v1/modules/github.com/!dep/!lib/@v/v1.0.0-!r!c.1"
 )
 
 type env struct {
@@ -34,7 +34,6 @@ type env struct {
 	osv         *fakeOSV
 	root        string
 	data        *LocalStore
-	raw         *LocalStore
 	seedsFile   string
 	override    Store // wraps data when set (read counting)
 	maxDepth    int
@@ -49,7 +48,6 @@ func newEnv(t *testing.T, seeds ...string) *env {
 	e := &env{
 		t: t, proxy: newFakeProxy(t), osv: newFakeOSV(t), root: root,
 		data:      NewLocalStore(filepath.Join(root, "data")),
-		raw:       NewLocalStore(filepath.Join(root, "raw")),
 		seedsFile: filepath.Join(root, "seeds.txt"),
 	}
 	require.NoError(t, os.WriteFile(e.seedsFile, []byte(strings.Join(seeds, "\n")+"\n"), fileMode))
@@ -62,7 +60,7 @@ func (e *env) crawler(maxNew int, skipOSV bool) *Crawler {
 	if e.override != nil {
 		data = e.override
 	}
-	return NewCrawler(cfg, data, e.raw, NewProxy(e.proxy.srv.URL, testHTTP), NewOSV(e.osv.srv.URL, testHTTP), func() time.Time { return fixedNow })
+	return NewCrawler(cfg, data, NewProxy(e.proxy.srv.URL, testHTTP), NewOSV(e.osv.srv.URL, testHTTP), func() time.Time { return fixedNow })
 }
 
 func (e *env) run(maxNew int, skipOSV bool) (*Stats, error) {
@@ -87,7 +85,7 @@ func (e *env) exists(key string) bool {
 
 func (e *env) rawExists(key string) bool {
 	e.t.Helper()
-	_, err := e.raw.Head(context.Background(), key)
+	_, err := e.data.Head(context.Background(), key)
 	if err == nil {
 		return true
 	}
@@ -184,11 +182,11 @@ func TestCrawlEndToEnd(t *testing.T) {
 	assert.Equal(t, "", v2.Go)
 
 	// Raw cache holds go.mod and .info of roots and deps, escaped, never the missing one.
-	for _, k := range []string{depRaw + ".mod", "github.com/example/!root/@v/v1.0.0.mod", "github.com/example/!root/@v/v1.0.0.info"} {
+	for _, k := range []string{depRaw + ".mod", rootDir + "@v/v1.0.0.mod", rootDir + "@v/v1.0.0.info"} {
 		assert.True(t, e.rawExists(k), k)
 	}
-	assert.False(t, e.rawExists("example.com/gone/@v/v1.0.0.mod"))
-	raw, err := e.raw.Get(context.Background(), depRaw+".mod")
+	assert.False(t, e.rawExists("v1/modules/example.com/gone/@v/v1.0.0.mod"))
+	raw, err := e.data.Get(context.Background(), depRaw+".mod")
 	require.NoError(t, err)
 	assert.Equal(t, e.proxy.files["/github.com/!dep/!lib/@v/v1.0.0-!r!c.1.mod"], string(raw), "raw cache keeps proxy bytes")
 
@@ -198,7 +196,7 @@ func TestCrawlEndToEnd(t *testing.T) {
 	}
 	require.NoError(t, filepath.WalkDir(e.root, func(p string, d fs.DirEntry, err error) error {
 		rel, _ := filepath.Rel(e.root, p)
-		if strings.HasPrefix(rel, "raw") || strings.HasPrefix(rel, "data/v1/modules") {
+		if strings.HasPrefix(rel, "data/v1/modules") {
 			assert.NotRegexp(t, `[A-Z]`, rel, "unescaped uppercase on disk")
 		}
 		return err
@@ -253,12 +251,12 @@ func TestCrawlRawCacheWinsOverProxy(t *testing.T) {
 	e.populate()
 	// A pre-existing dep go.mod (even one the proxy would disagree with) is trusted and never overwritten.
 	pre := "module github.com/Dep/Lib\n\nrequire github.com/other/Thing v1.0.0\n"
-	require.NoError(t, e.raw.Put(context.Background(), depRaw+".mod", []byte(pre), PutOptions{}))
+	require.NoError(t, e.data.Put(context.Background(), depRaw+".mod", []byte(pre), PutOptions{}))
 	e.proxy.addMod("github.com/other/Thing", "v1.0.0", "")
 
 	_, err := e.run(0, true)
 	require.NoError(t, err)
-	raw, err := e.raw.Get(context.Background(), depRaw+".mod")
+	raw, err := e.data.Get(context.Background(), depRaw+".mod")
 	require.NoError(t, err)
 	assert.Equal(t, pre, string(raw))
 	assert.Contains(t, e.read(rootDir+"@v/v1.0.0.json"), "github.com/other/Thing")
@@ -293,7 +291,7 @@ func TestCrawlMalformedDepGoModRecordedAndKept(t *testing.T) {
 	require.NoError(t, err)
 	d := e.doc(rootDir + "@v/v1.0.0.json")
 	assert.Equal(t, [][3]string{{testDep, "v1.0.0-RC.1", "malformed"}}, d.Errors)
-	raw, err := e.raw.Get(context.Background(), depRaw+".mod")
+	raw, err := e.data.Get(context.Background(), depRaw+".mod")
 	require.NoError(t, err)
 	assert.Equal(t, "module\x00 (((", string(raw), "raw bytes kept")
 }
@@ -469,7 +467,7 @@ func TestCrawlCrashRecoveryHasNoTimeWindow(t *testing.T) {
 	assert.Equal(t, "v1.3.0", after.Latest)
 }
 
-// countingStore counts per-version data file reads.
+// countingStore counts per-version graph file reads; raw .mod/.info cache reads are not counted.
 type countingStore struct {
 	Store
 	mu   sync.Mutex
@@ -477,7 +475,7 @@ type countingStore struct {
 }
 
 func (c *countingStore) Get(ctx context.Context, key string) ([]byte, error) {
-	if strings.Contains(key, "/@v/") {
+	if strings.Contains(key, "/@v/") && strings.HasSuffix(key, ".json") {
 		c.mu.Lock()
 		c.gets[key]++
 		c.mu.Unlock()

@@ -23,6 +23,10 @@ const (
 	contentEncodingGzip = "gzip"
 	mediaJSON           = "application/json"
 	mediaXML            = "application/xml"
+	mediaText           = "text/plain; charset=utf-8"
+	// Extensions of the raw proxy files cached next to each version's graph file.
+	rawModExt  = ".mod"
+	rawInfoExt = ".info"
 	// gzipMagic1/2 start every gzip stream; JSON and XML never start with 0x1f, so
 	// they identify a body an HTTP client already decoded or not.
 	gzipMagic1 = 0x1f
@@ -65,7 +69,13 @@ type tempCleaner interface {
 	CleanTemps() (int, error)
 }
 
+// versionKey is the key of the graph file of mod@ver.
 func versionKey(mod, ver string) (string, error) {
+	return versionFileKey(mod, ver, ".json")
+}
+
+// versionFileKey is the key of a file of mod@ver; every file of a version shares one directory.
+func versionFileKey(mod, ver, ext string) (string, error) {
 	dir, err := moduleKeyDir(mod)
 	if err != nil {
 		return "", err
@@ -74,7 +84,7 @@ func versionKey(mod, ver string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("escape version %q: %w", ver, err)
 	}
-	return dir + "/@v/" + esc + ".json", nil
+	return dir + "/@v/" + esc + ext, nil
 }
 
 func indexKey(mod string) (string, error) {
@@ -93,18 +103,24 @@ func moduleKeyDir(mod string) (string, error) {
 	return dataPrefix + "modules/" + esc, nil
 }
 
-// rawKey is the GOPROXY-style key of a raw cache file; ext is ".mod" or ".info".
+// rawKey is the key of a raw cache file, stored next to the graph file of the same version.
+// ext is rawModExt or rawInfoExt.
 func rawKey(mod, ver, ext string) (string, error) {
-	// A requirement naming an invalid module path or version is a permanent property of that go.mod, not a transient failure.
-	escMod, err := module.EscapePath(mod)
+	key, err := versionFileKey(mod, ver, ext)
 	if err != nil {
-		return "", fmt.Errorf("%w: escape module path %q: %v", ErrMalformed, mod, err)
+		// A requirement naming an invalid module path or version is a permanent property of that go.mod, not a transient failure.
+		return "", fmt.Errorf("%w: %v", ErrMalformed, err)
 	}
-	escVer, err := module.EscapeVersion(ver)
-	if err != nil {
-		return "", fmt.Errorf("%w: escape version %q: %v", ErrMalformed, ver, err)
+	return key, nil
+}
+
+// rawPutOptions returns the content type served for a raw file. Raw files stay uncompressed
+// (no content encoding, no sha256 metadata): their bytes are exactly the proxy's.
+func rawPutOptions(ext string) PutOptions {
+	if ext == rawInfoExt {
+		return PutOptions{ContentType: mediaJSON}
 	}
-	return escMod + "/@v/" + escVer + ext, nil
+	return PutOptions{ContentType: mediaText}
 }
 
 // Publisher writes the data API: gzip-compressed, with a sha256 metadata of the

@@ -58,12 +58,12 @@ func (g *group[K, V]) do(k K, fn func() (V, error)) (V, error) {
 	return f.val, f.err
 }
 
-// Fetcher serves go.mod/.info files from the raw cache store, downloading and
+// Fetcher serves go.mod/.info files from the store, next to the graph files, downloading and
 // persisting missing ones. Results (including errors) are memoized for the run,
-// so a module version shared by many roots is fetched once. Raw files are never overwritten.
+// so a module version shared by many roots is fetched once. Raw files are public and never overwritten.
 type Fetcher struct {
 	proxy   *Proxy
-	raw     Store
+	store   Store
 	sem     chan struct{} // bounds concurrent proxy requests
 	metrics *Metrics
 	mods    group[pair, *GoMod]
@@ -72,8 +72,8 @@ type Fetcher struct {
 }
 
 // NewFetcher bounds proxy concurrency to concurrency requests.
-func NewFetcher(proxy *Proxy, raw Store, concurrency int, m *Metrics) *Fetcher {
-	return &Fetcher{proxy: proxy, raw: raw, sem: make(chan struct{}, max(concurrency, 1)), metrics: m}
+func NewFetcher(proxy *Proxy, store Store, concurrency int, m *Metrics) *Fetcher {
+	return &Fetcher{proxy: proxy, store: store, sem: make(chan struct{}, max(concurrency, 1)), metrics: m}
 }
 
 func (f *Fetcher) acquire(ctx context.Context) error {
@@ -88,8 +88,8 @@ func (f *Fetcher) acquire(ctx context.Context) error {
 func (f *Fetcher) release() { <-f.sem }
 
 // cached returns the raw file for key, fetching it with get and storing it on a miss.
-func (f *Fetcher) cached(ctx context.Context, key string, get func() ([]byte, error)) ([]byte, error) {
-	data, err := f.raw.Get(ctx, key)
+func (f *Fetcher) cached(ctx context.Context, key string, opts PutOptions, get func() ([]byte, error)) ([]byte, error) {
+	data, err := f.store.Get(ctx, key)
 	if err == nil {
 		f.metrics.RawHits.Add(1)
 		return data, nil
@@ -107,7 +107,7 @@ func (f *Fetcher) cached(ctx context.Context, key string, get func() ([]byte, er
 		return nil, err
 	}
 	// The miss was just observed and the memoized fetch runs once per key: no overwrite possible.
-	if err := f.raw.Put(ctx, key, data, PutOptions{}); err != nil {
+	if err := f.store.Put(ctx, key, data, opts); err != nil {
 		return nil, err
 	}
 	return data, nil
@@ -116,11 +116,11 @@ func (f *Fetcher) cached(ctx context.Context, key string, get func() ([]byte, er
 // GoMod returns the parsed go.mod of path@version, caching the raw file.
 func (f *Fetcher) GoMod(ctx context.Context, path, version string) (*GoMod, error) {
 	return f.mods.do(pair{path, version}, func() (*GoMod, error) {
-		key, err := rawKey(path, version, ".mod")
+		key, err := rawKey(path, version, rawModExt)
 		if err != nil {
 			return nil, err
 		}
-		data, err := f.cached(ctx, key, func() ([]byte, error) {
+		data, err := f.cached(ctx, key, rawPutOptions(rawModExt), func() ([]byte, error) {
 			b, err := f.proxy.Mod(ctx, path, version)
 			if err != nil {
 				return nil, fmt.Errorf("go.mod %s@%s: %w", path, version, err)
@@ -137,11 +137,11 @@ func (f *Fetcher) GoMod(ctx context.Context, path, version string) (*GoMod, erro
 // Info returns the parsed .info of path@version, caching the raw file.
 func (f *Fetcher) Info(ctx context.Context, path, version string) (proxyInfo, error) {
 	return f.infos.do(pair{path, version}, func() (proxyInfo, error) {
-		key, err := rawKey(path, version, ".info")
+		key, err := rawKey(path, version, rawInfoExt)
 		if err != nil {
 			return proxyInfo{}, err
 		}
-		data, err := f.cached(ctx, key, func() ([]byte, error) {
+		data, err := f.cached(ctx, key, rawPutOptions(rawInfoExt), func() ([]byte, error) {
 			b, err := f.proxy.Info(ctx, path, version)
 			if err != nil {
 				return nil, fmt.Errorf("info %s@%s: %w", path, version, err)

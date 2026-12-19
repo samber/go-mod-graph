@@ -37,7 +37,8 @@ Go module dependency graph. Frontend in `app/`, Go server in `server/`.
 
 ### Secrets and variables
 
-- Secrets (names only): `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_DATA_BUCKET`, `S3_RAW_BUCKET`, `RELOAD_TOKEN` (same value as the server), `CF_API_TOKEN` (scope Zone > Cache Purge), `CF_ZONE_ID`.
+- Secrets (names only): `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET`, `RELOAD_TOKEN` (same value as the server), `CF_API_TOKEN` (scope Zone > Cache Purge), `CF_ZONE_ID`.
+- Cloudflare cache rule of the data API host: `/@v/*` (`.json`, `.mod`, `.info`, all immutable) gets an edge TTL of 1 year, every other file 5 minutes.
 - Variables: `SITE_URL` (default `https://go-mod-graph.samber.dev`), `API_URL` (default `https://api.go-mod-graph.samber.dev`), optional `S3_FORCE_PATH_STYLE`, `S3_CHECKSUM_MODE`.
 
 ### Dry run

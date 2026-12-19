@@ -17,6 +17,8 @@ Binding contract between the crawler (writer) and the Go app (reader). Complemen
 | Path | Mutability |
 |---|---|
 | `/v1/modules/<esc-module>/@v/<esc-version>.json` | Immutable |
+| `/v1/modules/<esc-module>/@v/<esc-version>.mod` | Immutable, raw go.mod |
+| `/v1/modules/<esc-module>/@v/<esc-version>.info` | Immutable, raw proxy `.info` |
 | `/v1/modules/<esc-module>/@index.json` | Rewritten when module changes |
 | `/v1/modules.json` | Catalog of every known module, rewritten each run |
 | `/v1/compare.json` | Curated comparison pairs, rewritten when `compare.txt` or the catalog changes |
@@ -25,6 +27,14 @@ Binding contract between the crawler (writer) and the Go app (reader). Complemen
 | `/v1/feed.json` | Weekly |
 | `/v1/stats/crawl-<YYYY>-W<ww>.json` | Written once per run |
 | `/v1/sitemaps/index.xml`, `/v1/sitemaps/hubs-<n>.xml`, `/v1/sitemaps/versions-<YYYY>-W<ww>[-<k>].xml`, `/v1/sitemaps/recent[-<k>].xml` | Weekly (`versions-*` frozen once their week is over) |
+
+## Raw proxy files (`.mod`, `.info`)
+
+- The crawler caches the files it downloads from the Go module proxy next to the graph file of the same version, in the same S3-compatible bucket. They are public through the data API.
+- Bytes are identical to the proxy's, and never overwritten. Not part of the JSON conventions above: stored uncompressed (no `Content-Encoding`, no `sha256` metadata, no envelope).
+- Content types: `.mod` = `text/plain; charset=utf-8`, `.info` = `application/json`.
+- The cache also covers versions that are only dependencies and have no `.json` graph file: such a folder holds only the `.mod`, and sometimes the `.info` (`.info` is fetched only for versions the walk computes). A `.json` file never exists without its `.mod`.
+- Cloudflare cache rule of the data API host: `/@v/*` (`.json`, `.mod`, `.info`) gets an edge TTL of 1 year, every other file 5 minutes.
 
 ## Input and output
 

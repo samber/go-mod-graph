@@ -14,39 +14,37 @@ func envOf(m map[string]string) func(string) string {
 
 var fullS3Env = map[string]string{
 	envEndpoint: "s3.example.test", envAccessKeyID: "id", envSecretKey: "key",
-	envDataBucket: "data-bkt", envRawBucket: "raw-bkt",
+	envBucket: "bkt",
 }
 
 func TestOpenStoresLocalWhenOutGiven(t *testing.T) {
 	dir := t.TempDir()
-	data, raw, kind, err := openStores(dir, envOf(fullS3Env))
+	store, kind, err := openStore(dir, envOf(fullS3Env))
 	require.NoError(t, err)
 	assert.Equal(t, "local", kind, "-out wins over the S3 environment")
-	assert.Equal(t, filepath.Join(dir, localDataDir), data.(*LocalStore).root)
-	assert.Equal(t, filepath.Join(dir, localRawDir), raw.(*LocalStore).root)
+	assert.Equal(t, filepath.Join(dir, localDataDir), store.(*LocalStore).root)
 }
 
 func TestOpenStoresLocalDefaultWithoutS3Env(t *testing.T) {
-	data, _, kind, err := openStores("", envOf(nil))
+	store, kind, err := openStore("", envOf(nil))
 	require.NoError(t, err)
 	assert.Equal(t, "local", kind)
-	assert.Equal(t, filepath.Join(defaultOutDir, localDataDir), data.(*LocalStore).root)
+	assert.Equal(t, filepath.Join(defaultOutDir, localDataDir), store.(*LocalStore).root)
 }
 
 func TestOpenStoresS3WhenS3EnvComplete(t *testing.T) {
-	data, raw, kind, err := openStores("", envOf(fullS3Env))
+	store, kind, err := openStore("", envOf(fullS3Env))
 	require.NoError(t, err)
 	assert.Equal(t, "s3", kind)
-	assert.Equal(t, "data-bkt", data.(*S3Store).bucket)
-	assert.Equal(t, "raw-bkt", raw.(*S3Store).bucket)
+	assert.Equal(t, "bkt", store.(*S3Store).bucket)
 }
 
 func TestOpenStoresPartialS3EnvIsAnErrorNotASilentLocalRun(t *testing.T) {
 	partial := map[string]string{envEndpoint: fullS3Env[envEndpoint], envAccessKeyID: "id"}
-	_, _, _, err := openStores("", envOf(partial))
+	_, _, err := openStore("", envOf(partial))
 	require.ErrorIs(t, err, errUsage)
 	assert.Contains(t, err.Error(), envSecretKey)
-	assert.Contains(t, err.Error(), envDataBucket)
+	assert.Contains(t, err.Error(), envBucket)
 	assert.NotContains(t, err.Error(), "id", "only variable names are reported")
 }
 
@@ -63,7 +61,7 @@ func TestRunLocalEndToEnd(t *testing.T) {
 	err := run([]string{"-seeds", e.seedsFile, "-out", out, "-proxy", e.proxy.srv.URL, "-osv", e.osv.srv.URL, "-concurrency", "2", "-compare", ""}, envOf(nil))
 	require.NoError(t, err)
 	assert.FileExists(t, filepath.Join(out, localDataDir, "v1", "modules", "github.com", "example", "!root", "@index.json"))
-	assert.FileExists(t, filepath.Join(out, localRawDir, "github.com", "example", "!root", "@v", "v1.0.0.mod"))
+	assert.FileExists(t, filepath.Join(out, localDataDir, "v1", "modules", "github.com", "example", "!root", "@v", "v1.0.0.mod"))
 }
 
 func TestOpenStoresS3OptionalSettings(t *testing.T) {
@@ -71,7 +69,7 @@ func TestOpenStoresS3OptionalSettings(t *testing.T) {
 	for k, v := range fullS3Env {
 		env[k] = v
 	}
-	_, _, kind, err := openStores("", envOf(env))
+	_, kind, err := openStore("", envOf(env))
 	require.NoError(t, err)
 	assert.Equal(t, "s3", kind)
 
@@ -83,7 +81,7 @@ func TestOpenStoresS3OptionalSettings(t *testing.T) {
 		for k, v := range bad {
 			env[k] = v
 		}
-		_, _, _, err := openStores("", envOf(env))
+		_, _, err := openStore("", envOf(env))
 		require.Error(t, err, bad)
 	}
 }

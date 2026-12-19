@@ -66,15 +66,14 @@ type Stats struct {
 
 // Crawler wires the pieces of one crawl.
 type Crawler struct {
-	cfg       Config
-	dataStore Store
-	rawStore  Store
-	data      *Publisher
-	proxy     *Proxy
-	fetcher   *Fetcher
-	osv       *OSV
-	now       func() time.Time
-	metrics   *Metrics
+	cfg     Config
+	store   Store
+	data    *Publisher
+	proxy   *Proxy
+	fetcher *Fetcher
+	osv     *OSV
+	now     func() time.Time
+	metrics *Metrics
 
 	graphs    group[pair, *resolved]
 	times     group[pair, []timedVersion] // key: module, semver major
@@ -91,16 +90,16 @@ type Crawler struct {
 	failures []error
 }
 
-// NewCrawler builds a crawler writing the data API to data and the raw cache to raw.
+// NewCrawler builds a crawler writing the data API and the raw go.mod/.info cache to one store.
 // now is injected so timestamps are testable.
-func NewCrawler(cfg Config, data, raw Store, proxy *Proxy, osv *OSV, now func() time.Time) *Crawler {
+func NewCrawler(cfg Config, store Store, proxy *Proxy, osv *OSV, now func() time.Time) *Crawler {
 	if cfg.SiteURL == "" {
 		cfg.SiteURL = defaultSiteURL
 	}
 	m := &Metrics{}
 	return &Crawler{
-		cfg: cfg, dataStore: data, rawStore: raw, data: NewPublisher(data), proxy: proxy,
-		fetcher: NewFetcher(proxy, raw, cfg.Concurrency, m), osv: osv, now: now, metrics: m,
+		cfg: cfg, store: store, data: NewPublisher(store), proxy: proxy,
+		fetcher: NewFetcher(proxy, store, cfg.Concurrency, m), osv: osv, now: now, metrics: m,
 		built: map[pair]*VersionSummary{}, mods: map[string]*moduleState{}, newBudget: cfg.MaxNewVersions,
 	}
 }
@@ -184,14 +183,12 @@ func (c *Crawler) Run(ctx context.Context) (st *Stats, err error) {
 	st.Seeds = len(seeds)
 	slog.Info("seeds loaded", "count", len(seeds))
 
-	for _, s := range []Store{c.dataStore, c.rawStore} {
-		if tc, ok := s.(tempCleaner); ok {
-			n, err := tc.CleanTemps()
-			if err != nil {
-				return st, fmt.Errorf("clean stale temp files: %w", err)
-			}
-			st.TempsCleaned += n
+	if tc, ok := c.store.(tempCleaner); ok {
+		n, err := tc.CleanTemps()
+		if err != nil {
+			return st, fmt.Errorf("clean stale temp files: %w", err)
 		}
+		st.TempsCleaned += n
 	}
 	if st.TempsCleaned > 0 {
 		slog.Warn("removed stale temp files left by an interrupted run", "count", st.TempsCleaned)
