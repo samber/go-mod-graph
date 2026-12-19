@@ -85,16 +85,24 @@ func rowOf(v VersionSummary) IndexVersion {
 	}
 }
 
+// usedByCap bounds used_by so a ubiquitous module (golang.org/x/sys) keeps a small index;
+// used_by_count carries the real number.
+const usedByCap = 1000
+
 // buildIndex assembles @index.json from the crawled versions (rows) of one module.
+// usedBy is the full list sorted by module; the document keeps its first usedByCap entries.
 func buildIndex(mod string, rows []IndexVersion, usedBy [][2]string) IndexDoc {
 	sorted := append([]IndexVersion(nil), rows...)
 	sort.Slice(sorted, func(i, j int) bool { return higher(sorted[i].V, sorted[j].V) })
-	doc := IndexDoc{Envelope: newEnvelope(), Module: mod, Versions: sorted, UsedBy: usedBy}
+	doc := IndexDoc{Envelope: newEnvelope(), Module: mod, Versions: sorted, UsedBy: usedBy, UsedByCount: len(usedBy)}
 	if doc.Versions == nil {
 		doc.Versions = []IndexVersion{}
 	}
 	if doc.UsedBy == nil {
 		doc.UsedBy = [][2]string{}
+	}
+	if len(doc.UsedBy) > usedByCap {
+		doc.UsedBy = doc.UsedBy[:usedByCap]
 	}
 	if len(sorted) > 0 {
 		doc.Latest = sorted[0].V

@@ -149,7 +149,7 @@ const (
 func newTestS3(t *testing.T, f *fakeS3, attempts int) *S3Store {
 	t.Helper()
 	s, err := NewS3Store(S3Config{
-		Endpoint: f.srv.URL, Region: "us-east-1", KeyID: testKeyID, AppKey: testAppKey, Bucket: f.bucket,
+		ForcePathStyle: true, Endpoint: f.srv.URL, Region: "us-east-1", AccessKeyID: testKeyID, SecretAccessKey: testAppKey, Bucket: f.bucket,
 		Attempts: attempts, OpTimeout: testS3Timeout,
 	})
 	if err != nil {

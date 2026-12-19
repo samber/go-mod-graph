@@ -24,6 +24,8 @@ var goldenFiles = map[string]string{
 	"version-v1.2.0.json":  rootDir + "@v/v1.2.0.json",
 	"index-root.json":      rootDir + "@index.json",
 	"index-user.json":      "v1/modules/example.com/user/@index.json",
+	"modules.json":         "v1/modules.json",
+	"compare.json":         "v1/compare.json",
 	"advisories.json":      "v1/advisories.json",
 	"retractions.json":     "v1/retractions.json",
 	"feed.json":            "v1/feed.json",
@@ -71,6 +73,8 @@ func goldenEnv(t *testing.T) *env {
 	t.Helper()
 	e := newEnv(t, testRoot, "example.com/user")
 	e.populateGolden()
+	e.compareFile = filepath.Join(e.root, "compare.txt")
+	require.NoError(t, writeFileAll(e.compareFile, "example.com/user "+testRoot+"\n"+testRoot+" example.com/never\n"))
 	_, err := e.run(0, false)
 	require.NoError(t, err)
 	return e

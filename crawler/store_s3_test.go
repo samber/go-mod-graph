@@ -180,7 +180,7 @@ func TestS3Timeout(t *testing.T) {
 		}
 		return true
 	}
-	s, err := NewS3Store(S3Config{Endpoint: f.srv.URL, Region: "us-east-1", KeyID: testKeyID, AppKey: testAppKey, Bucket: testBucket, Attempts: 1, OpTimeout: 150 * time.Millisecond})
+	s, err := NewS3Store(S3Config{ForcePathStyle: true, Endpoint: f.srv.URL, Region: "us-east-1", AccessKeyID: testKeyID, SecretAccessKey: testAppKey, Bucket: testBucket, Attempts: 1, OpTimeout: 150 * time.Millisecond})
 	require.NoError(t, err)
 	start := time.Now()
 	_, err = s.Head(context.Background(), "k")
@@ -204,7 +204,7 @@ func TestS3MalformedResponses(t *testing.T) {
 				_ = c.Close()
 			}
 		}()
-		s, err := NewS3Store(S3Config{Endpoint: "http://" + ln.Addr().String(), Region: "us-east-1", KeyID: testKeyID, AppKey: testAppKey, Bucket: testBucket, Attempts: 1, OpTimeout: testS3Timeout})
+		s, err := NewS3Store(S3Config{ForcePathStyle: true, Endpoint: "http://" + ln.Addr().String(), Region: "us-east-1", AccessKeyID: testKeyID, SecretAccessKey: testAppKey, Bucket: testBucket, Attempts: 1, OpTimeout: testS3Timeout})
 		require.NoError(t, err)
 		_, err = s.Head(context.Background(), "k")
 		require.Error(t, err)
@@ -244,7 +244,7 @@ func TestS3ErrorsNeverLeakSecretsOrBucket(t *testing.T) {
 	require.NoError(t, err)
 	addr := ln.Addr().String()
 	require.NoError(t, ln.Close()) // nothing listens: connection refused
-	s, err := NewS3Store(S3Config{Endpoint: "http://" + addr, Region: "us-east-1", KeyID: testKeyID, AppKey: testAppKey, Bucket: testBucket, Attempts: 1, OpTimeout: testS3Timeout})
+	s, err := NewS3Store(S3Config{ForcePathStyle: true, Endpoint: "http://" + addr, Region: "us-east-1", AccessKeyID: testKeyID, SecretAccessKey: testAppKey, Bucket: testBucket, Attempts: 1, OpTimeout: testS3Timeout})
 	require.NoError(t, err)
 	_, err = s.Head(context.Background(), "some/key.json")
 	require.Error(t, err)
@@ -259,10 +259,22 @@ func TestS3ErrorsNeverLeakSecretsOrBucket(t *testing.T) {
 func TestNewS3StoreConfig(t *testing.T) {
 	_, err := NewS3Store(S3Config{})
 	require.ErrorIs(t, err, errUsage)
-	_, err = NewS3Store(S3Config{Endpoint: "s3.example.com", KeyID: "k", AppKey: "a", Bucket: "b"})
-	require.ErrorIs(t, err, errUsage, "region cannot be derived from a non-B2 host")
-	_, err = NewS3Store(S3Config{Endpoint: "s3.us-west-004.backblazeb2.com", KeyID: "k", AppKey: "a", Bucket: "b"})
-	require.NoError(t, err, "region derived from a B2 endpoint")
-	_, err = NewS3Store(S3Config{Endpoint: "https://s3.eu-central-003.backblazeb2.com:443/", KeyID: "k", AppKey: "a", Bucket: "b"})
+	base := S3Config{Endpoint: "s3.example.test", AccessKeyID: "k", SecretAccessKey: "a", Bucket: "b"}
+	_, err = NewS3Store(base)
+	require.NoError(t, err, "no region configured: the neutral default applies")
+	withHTTPS := base
+	withHTTPS.Endpoint = "https://s3.example.test:443/"
+	withHTTPS.ForcePathStyle = true
+	_, err = NewS3Store(withHTTPS)
 	require.NoError(t, err)
+	for _, mode := range []string{"", checksumWhenRequired, checksumWhenSupported} {
+		c := base
+		c.ChecksumMode = mode
+		_, err = NewS3Store(c)
+		require.NoError(t, err, mode)
+	}
+	bad := base
+	bad.ChecksumMode = "sometimes"
+	_, err = NewS3Store(bad)
+	require.ErrorIs(t, err, errUsage)
 }

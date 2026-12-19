@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -19,7 +18,7 @@ import (
 )
 
 const (
-	// A KB-sized object answers in well under a second; 60s covers B2 cold paths and SDK retries.
+	// A KB-sized object answers in well under a second; 60s covers cold paths and SDK retries.
 	defaultS3OpTimeout = 60 * time.Second
 	// SDK default (3) is too low for a multi-minute job against a flaky link; 5 matches the proxy client.
 	defaultS3Attempts = 5
@@ -27,18 +26,24 @@ const (
 	maxS3ObjectBytes = 64 << 20
 	redactedBucket   = "<bucket>"
 	redactedSecret   = "<redacted>"
-)
+	// defaultS3Region is the S3 SDK convention when no region is configured: most
+	// S3-compatible services ignore it, the ones that care are configured explicitly.
+	defaultS3Region = "us-east-1"
 
-// b2RegionRE extracts the region from a Backblaze B2 S3 endpoint host (s3.<region>.backblazeb2.com).
-var b2RegionRE = regexp.MustCompile(`^s3\.([a-z0-9-]+)\.backblazeb2\.com$`)
+	// Checksum modes (S3_CHECKSUM_MODE).
+	checksumWhenRequired  = "when_required"
+	checksumWhenSupported = "when_supported"
+)
 
 // S3Config configures an S3-compatible bucket.
 type S3Config struct {
-	Endpoint string // host or URL; https assumed when no scheme
-	Region   string // optional: derived from a B2 endpoint host
-	KeyID    string
-	AppKey   string
-	Bucket   string
+	Endpoint        string // host or URL; https assumed when no scheme
+	Region          string // optional: defaultS3Region when empty
+	AccessKeyID     string
+	SecretAccessKey string
+	Bucket          string
+	ForcePathStyle  bool   // bucket in the URL path instead of the host name
+	ChecksumMode    string // checksumWhenRequired (default) or checksumWhenSupported
 
 	// Test hooks; zero values select production defaults.
 	HTTPClient aws.HTTPClient
@@ -46,7 +51,7 @@ type S3Config struct {
 	Attempts   int
 }
 
-// S3Store is a Store on one S3-compatible bucket (Backblaze B2).
+// S3Store is a Store on one S3-compatible bucket.
 type S3Store struct {
 	client  *s3.Client
 	bucket  string
@@ -66,8 +71,8 @@ func (e *s3Error) Unwrap() error { return e.err }
 
 // NewS3Store builds a store. It performs no network call.
 func NewS3Store(cfg S3Config) (*S3Store, error) {
-	if cfg.Endpoint == "" || cfg.KeyID == "" || cfg.AppKey == "" || cfg.Bucket == "" {
-		return nil, fmt.Errorf("%w: s3 endpoint, key id, app key and bucket are all required", errUsage)
+	if cfg.Endpoint == "" || cfg.AccessKeyID == "" || cfg.SecretAccessKey == "" || cfg.Bucket == "" {
+		return nil, fmt.Errorf("%w: s3 endpoint, access key id, secret access key and bucket are all required", errUsage)
 	}
 	endpoint := cfg.Endpoint
 	if !strings.Contains(endpoint, "://") {
@@ -75,15 +80,7 @@ func NewS3Store(cfg S3Config) (*S3Store, error) {
 	}
 	region := cfg.Region
 	if region == "" {
-		host := strings.TrimPrefix(strings.TrimPrefix(endpoint, "https://"), "http://")
-		host, _, _ = strings.Cut(host, "/")
-		host, _, _ = strings.Cut(host, ":")
-		if m := b2RegionRE.FindStringSubmatch(host); m != nil {
-			region = m[1]
-		}
-	}
-	if region == "" {
-		return nil, fmt.Errorf("%w: cannot derive the S3 region from the endpoint, set B2_S3_REGION", errUsage)
+		region = defaultS3Region
 	}
 	attempts := cfg.Attempts
 	if attempts <= 0 {
@@ -94,15 +91,23 @@ func NewS3Store(cfg S3Config) (*S3Store, error) {
 		timeout = defaultS3OpTimeout
 	}
 	opts := s3.Options{
-		Region:       region,
-		BaseEndpoint: aws.String(endpoint),
-		Credentials:  credentials.NewStaticCredentialsProvider(cfg.KeyID, cfg.AppKey, ""),
-		UsePathStyle: true,
-		// B2 predates the CRC trailer checksums newer SDKs add by default: only compute them when an operation requires it.
-		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
-		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
-		RetryMaxAttempts:           attempts,
-		HTTPClient:                 cfg.HTTPClient,
+		Region:           region,
+		BaseEndpoint:     aws.String(endpoint),
+		Credentials:      credentials.NewStaticCredentialsProvider(cfg.AccessKeyID, cfg.SecretAccessKey, ""),
+		UsePathStyle:     cfg.ForcePathStyle,
+		RetryMaxAttempts: attempts,
+		HTTPClient:       cfg.HTTPClient,
+	}
+	switch cfg.ChecksumMode {
+	case "", checksumWhenRequired:
+		// Many S3-compatible services reject the CRC trailer checksums newer SDKs add by default: only compute them when an operation requires it.
+		opts.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
+		opts.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenRequired
+	case checksumWhenSupported:
+		opts.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenSupported
+		opts.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenSupported
+	default:
+		return nil, fmt.Errorf("%w: checksum mode must be %s or %s", errUsage, checksumWhenRequired, checksumWhenSupported)
 	}
 	if opts.HTTPClient == nil {
 		// Never decode transparently: Content-Encoding gzip objects are stored and compared as stored.
@@ -112,7 +117,7 @@ func NewS3Store(cfg S3Config) (*S3Store, error) {
 		client:  s3.New(opts),
 		bucket:  cfg.Bucket,
 		timeout: timeout,
-		secrets: []string{cfg.AppKey, cfg.KeyID},
+		secrets: []string{cfg.SecretAccessKey, cfg.AccessKeyID},
 	}, nil
 }
 

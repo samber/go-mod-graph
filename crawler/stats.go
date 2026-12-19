@@ -49,23 +49,28 @@ func (m *Metrics) mvsPercentile(p int) int64 {
 // CrawlStatsDoc is /v1/stats/crawl-<YYYY>-W<ww>.json (free-form in v1).
 type CrawlStatsDoc struct {
 	Envelope
-	Generated          string  `json:"generated"`
-	Seeds              int     `json:"seeds"`
-	SeedsFailed        int64   `json:"seeds_failed"`
-	NewVersions        int64   `json:"new_versions"`
-	VersionsFailed     int64   `json:"versions_failed"`
-	MVSMsP50           int64   `json:"mvs_ms_p50"`
-	MVSMsP95           int64   `json:"mvs_ms_p95"`
-	ProxyFetches       int64   `json:"proxy_fetches"`
-	RawCacheHitRatio   float64 `json:"raw_cache_hit_ratio"`
-	AdvisoriesRaw      int     `json:"advisories_raw"`
-	AdvisoriesDeduped  int     `json:"advisories_deduped"`
-	BytesUploaded      int64   `json:"bytes_uploaded"`
-	FilesUploaded      int64   `json:"files_uploaded"`
-	FilesSkippedSame   int64   `json:"files_skipped_same_hash"`
-	FilesSkippedExists int64   `json:"files_skipped_existing"`
-	Errors             int64   `json:"errors"`
-	DurationMs         int64   `json:"duration_ms"`
+	Generated          string   `json:"generated"`
+	Seeds              int      `json:"seeds"`
+	SeedsFailed        int64    `json:"seeds_failed"`
+	NewVersions        int64    `json:"new_versions"`
+	ModulesTotal       int      `json:"modules_total"`
+	ModulesComputed    int      `json:"modules_computed"`
+	ModulesDeferred    int      `json:"modules_deferred"`  // known, not computed this run: a cap stopped the walk
+	CapHit             string   `json:"cap_hit"`           // "" when the walk reached its fixed point
+	ModulesPerDepth    [][2]int `json:"modules_per_depth"` // [depth, modules processed]
+	VersionsFailed     int64    `json:"versions_failed"`
+	MVSMsP50           int64    `json:"mvs_ms_p50"`
+	MVSMsP95           int64    `json:"mvs_ms_p95"`
+	ProxyFetches       int64    `json:"proxy_fetches"`
+	RawCacheHitRatio   float64  `json:"raw_cache_hit_ratio"`
+	AdvisoriesRaw      int      `json:"advisories_raw"`
+	AdvisoriesDeduped  int      `json:"advisories_deduped"`
+	BytesUploaded      int64    `json:"bytes_uploaded"`
+	FilesUploaded      int64    `json:"files_uploaded"`
+	FilesSkippedSame   int64    `json:"files_skipped_same_hash"`
+	FilesSkippedExists int64    `json:"files_skipped_existing"`
+	Errors             int64    `json:"errors"`
+	DurationMs         int64    `json:"duration_ms"`
 }
 
 // isoWeekLabel formats a time as "<YYYY>-W<ww>" (ISO 8601 week-numbering year).

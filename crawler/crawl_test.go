@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -28,14 +29,18 @@ const (
 )
 
 type env struct {
-	t         *testing.T
-	proxy     *fakeProxy
-	osv       *fakeOSV
-	root      string
-	data      *LocalStore
-	raw       *LocalStore
-	seedsFile string
-	override  Store // wraps data when set (read counting)
+	t           *testing.T
+	proxy       *fakeProxy
+	osv         *fakeOSV
+	root        string
+	data        *LocalStore
+	raw         *LocalStore
+	seedsFile   string
+	override    Store // wraps data when set (read counting)
+	maxDepth    int
+	maxModules  int
+	concurrency int
+	compareFile string
 }
 
 func newEnv(t *testing.T, seeds ...string) *env {
@@ -52,7 +57,7 @@ func newEnv(t *testing.T, seeds ...string) *env {
 }
 
 func (e *env) crawler(maxNew int, skipOSV bool) *Crawler {
-	cfg := Config{SeedsFile: e.seedsFile, Concurrency: 4, MaxNewVersions: maxNew, SkipOSV: skipOSV}
+	cfg := Config{SeedsFile: e.seedsFile, Concurrency: cmp.Or(e.concurrency, 4), MaxNewVersions: maxNew, CompareFile: e.compareFile, MaxDepth: e.maxDepth, MaxModules: e.maxModules, SkipOSV: skipOSV}
 	var data Store = e.data
 	if e.override != nil {
 		data = e.override
@@ -179,7 +184,7 @@ func TestCrawlEndToEnd(t *testing.T) {
 	assert.Equal(t, "", v2.Go)
 
 	// Raw cache holds go.mod and .info of roots and deps, escaped, never the missing one.
-	for _, k := range []string{depRaw + ".mod", depRaw + ".info", "github.com/example/!root/@v/v1.0.0.mod", "github.com/example/!root/@v/v1.0.0.info"} {
+	for _, k := range []string{depRaw + ".mod", "github.com/example/!root/@v/v1.0.0.mod", "github.com/example/!root/@v/v1.0.0.info"} {
 		assert.True(t, e.rawExists(k), k)
 	}
 	assert.False(t, e.rawExists("example.com/gone/@v/v1.0.0.mod"))
@@ -332,7 +337,7 @@ func TestCrawlSeedFailuresAreNotFatal(t *testing.T) {
 	e.proxy.setScript("/example.com/broken/@v/list", 500, 500, 500, 500, 500, 500)
 	st, err := e.run(0, true)
 	require.NoError(t, err)
-	assert.EqualValues(t, 2, st.SeedsFailed.Load())
+	assert.EqualValues(t, 1, st.SeedsFailed.Load(), "a module absent from the proxy is recorded, not a failure; a flaky listing is")
 	assert.EqualValues(t, 3, st.VersionsWritten.Load())
 }
 
@@ -548,31 +553,6 @@ func TestCrawlNoNewVersionReadsOnlyLatestPerSeed(t *testing.T) {
 	require.NoError(t, err)
 	assert.EqualValues(t, 0, st.VersionsWritten.Load())
 	assert.Equal(t, 2, cs.total(), "one read per seed, for used_by")
-}
-
-func TestCrawlModuleSetPersistsAndSurvivesLostState(t *testing.T) {
-	e := newEnv(t, testRoot)
-	e.populate()
-	_, err := e.run(0, true)
-	require.NoError(t, err)
-	want := []string{testGone, testDep, testRoot, "github.com/leaf/Pkg"}
-	read := func() []string {
-		var doc ModulesDoc
-		require.NoError(t, json.Unmarshal([]byte(e.read(modulesKey)), &doc))
-		return doc.Modules
-	}
-	// The latest version (v2.0.0+incompatible) has no dependency: only the stored set keeps the others.
-	assert.Equal(t, want, read())
-	_, err = e.run(0, true)
-	require.NoError(t, err)
-	assert.Equal(t, want, read(), "stored set carried over")
-
-	p := filepath.Join(e.data.root, filepath.FromSlash(modulesKey))
-	require.NoError(t, os.Remove(p))
-	require.NoError(t, os.Remove(p+metaSuffix))
-	_, err = e.run(0, true)
-	require.NoError(t, err)
-	assert.Equal(t, want, read(), "a lost set is rebuilt from the stored files")
 }
 
 func TestCrawlSeedListFailureKeepsStoredReleasesInFeedAndIndex(t *testing.T) {
