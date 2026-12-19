@@ -1,6 +1,7 @@
 // Module size formatting utilities
 
 import { LOCAL_PROXY_URL } from '../config';
+import { escapeGoProxyPath } from '../escape';
 
 // Fetch module size via HEAD request to .zip file
 export const getModuleSize = async (
@@ -9,7 +10,7 @@ export const getModuleSize = async (
   release: string
 ): Promise<number | null> => {
   try {
-    const zipPath = `/${modulePath}/@v/${release}.zip`;
+    const zipPath = `/${escapeGoProxyPath(modulePath)}/@v/${escapeGoProxyPath(release)}.zip`;
     const url = `${LOCAL_PROXY_URL}/proxy?path=${encodeURIComponent(zipPath)}&proxy=${encodeURIComponent(proxyUrl)}`;
 
     const response = await fetch(url, {

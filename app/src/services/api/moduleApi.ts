@@ -2,6 +2,7 @@
 
 import type { GoModule } from '../types';
 import { LOCAL_PROXY_URL } from '../config';
+import { escapeGoProxyPath } from '../escape';
 import { ModuleNotFoundError, ReleaseNotFoundError } from '../errors';
 
 // Extract the message from an unknown thrown value
@@ -28,7 +29,7 @@ const fetchFromProxy = async (proxyUrl: string, path: string): Promise<string> =
 
 export const getLatestRelease = async (proxyUrl: string, modulePath: string): Promise<string> => {
   try {
-    const data = await fetchFromProxy(proxyUrl, `/${modulePath}/@latest`);
+    const data = await fetchFromProxy(proxyUrl, `/${escapeGoProxyPath(modulePath)}/@latest`);
     const latest = JSON.parse(data);
     if (!latest.Version) {
       throw new ModuleNotFoundError(modulePath);
@@ -44,7 +45,7 @@ export const getLatestRelease = async (proxyUrl: string, modulePath: string): Pr
 
 export const getModuleReleases = async (proxyUrl: string, modulePath: string): Promise<string[]> => {
   try {
-    const data = await fetchFromProxy(proxyUrl, `/${modulePath}/@v/list`);
+    const data = await fetchFromProxy(proxyUrl, `/${escapeGoProxyPath(modulePath)}/@v/list`);
     const versions = data
       .split('\n')
       .filter((line: string) => line.trim().length > 0);
@@ -61,7 +62,7 @@ export const getModuleReleases = async (proxyUrl: string, modulePath: string): P
   }
 };
 
-// Normalize module path by removing surrounding quotes and lowercasing
+// Normalize module path by removing surrounding quotes (case is significant: keep it)
 export const normalizeModulePath = (path: string): string => {
   // Remove surrounding quotes if present
   const trimmed = path.trim();
@@ -70,8 +71,7 @@ export const normalizeModulePath = (path: string): string => {
       (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
     normalized = trimmed.slice(1, -1);
   }
-  // Lowercase the module path for consistency
-  return normalized.toLowerCase();
+  return normalized;
 };
 
 export const getGoMod = async (proxyUrl: string, modulePath: string, release: string): Promise<GoModule[]> => {
@@ -79,7 +79,7 @@ export const getGoMod = async (proxyUrl: string, modulePath: string, release: st
   // This helps distinguish between "module not found" and "release not found"
   let moduleExists = false;
   try {
-    const versionListData = await fetchFromProxy(proxyUrl, `/${modulePath}/@v/list`);
+    const versionListData = await fetchFromProxy(proxyUrl, `/${escapeGoProxyPath(modulePath)}/@v/list`);
     const versions = versionListData.split('\n').filter((line: string) => line.trim().length > 0);
     moduleExists = versions.length > 0;
   } catch {
@@ -88,7 +88,7 @@ export const getGoMod = async (proxyUrl: string, modulePath: string, release: st
   }
 
   try {
-    const data = await fetchFromProxy(proxyUrl, `/${modulePath}/@v/${release}.mod`);
+    const data = await fetchFromProxy(proxyUrl, `/${escapeGoProxyPath(modulePath)}/@v/${escapeGoProxyPath(release)}.mod`);
     const lines = data.split('\n');
     const deps: GoModule[] = [];
     let inRequire = false;
