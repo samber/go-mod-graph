@@ -21,6 +21,7 @@ import {
 import { useModuleGraph } from './hooks';
 import { useModuleInput } from './hooks/useModuleInput';
 import { useDarkMode } from './hooks/useDarkMode';
+import { indexablePagePath } from './services/indexablePage';
 import { usePostHog } from '@posthog/react';
 import './App.css';
 
@@ -160,6 +161,12 @@ function App() {
     }
   };
 
+  // Server-rendered page of the loaded module: the hub, or the version page when a release is selected.
+  const indexableUrl = useMemo(() => {
+    const { path, release } = parseModuleInput(moduleInput);
+    return path ? indexablePagePath(path, release) : undefined;
+  }, [moduleInput, parseModuleInput]);
+
   // Calculate total size from nodes
   const totalSize = useMemo(() => {
     return nodes.reduce((sum, node) => {
@@ -283,6 +290,7 @@ function App() {
               nodeCount={nodes.length}
               edgeCount={edges.length}
               totalSize={includeWeights ? totalSize : undefined}
+              pageUrl={indexableUrl}
             />
           </>
         )}

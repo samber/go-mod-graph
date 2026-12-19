@@ -39,6 +39,16 @@
   border-right: none;
 }
 
+/* The "Indexable page" link is a stat item that navigates: keep the stat look, show it is a link. */
+a.graph-stat-item {
+  text-decoration: none;
+}
+
+a.graph-stat-item:hover .graph-stat-label {
+  color: var(--color-text-primary);
+  text-decoration: underline;
+}
+
 .graph-stat-icon {
   color: var(--color-text-muted);
   flex-shrink: 0;
