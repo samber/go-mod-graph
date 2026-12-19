@@ -52,6 +52,16 @@ make build
 The SPA (`app/dist`) is embedded in the binary: the server serves the app at `/`, the GOPROXY relay at `/proxy`, `/health` and `/metrics`.
 `VITE_GO_MOD_PROXY_URL` is only needed when the SPA is hosted apart from the server.
 
+## 🔄 Weekly data pipeline
+
+A GitHub Actions workflow (`.github/workflows/weekly-crawl.yml`) runs every Monday at 03:00 UTC and on demand:
+
+1. The crawler publishes new module data to S3-compatible object storage.
+2. The server reloads its global files (`POST /internal/reload`).
+3. Changed pages are purged from the CDN cache by URL, then warmed.
+
+Run it manually from the Actions tab. Tick `dry_run` to crawl to a local directory without touching storage or the CDN; the purge and warm lists are attached to the run.
+
 ## 🤝 Contributing
 
 - Ping me on Twitter [@samuelberthe](https://twitter.com/samuelberthe) (DMs, mentions, whatever :))

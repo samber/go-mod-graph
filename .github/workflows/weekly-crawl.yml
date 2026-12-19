@@ -1,0 +1,119 @@
+name: Weekly crawl
+
+on:
+  schedule:
+    # Monday 03:00 UTC: quiet hours, and a weekly cadence matches how slowly
+    # module releases and advisories accumulate (spec section 9).
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      max_depth:
+        description: Dependency graph depth cap (CRAWLER_MAX_DEPTH)
+        type: string
+        default: "2"
+      dry_run:
+        description: Crawl to a local directory only; no storage, reload, purge or warm-up
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Two crawls at once would race on the same objects; queue instead of cancelling a running one.
+concurrency:
+  group: weekly-crawl
+  cancel-in-progress: false
+
+env:
+  # Production site; override with the SITE_URL repository variable.
+  SITE_URL: ${{ vars.SITE_URL || 'https://go-mod-graph.samber.dev' }}
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    # A top-N seed crawl takes tens of minutes; 180 leaves room for growth while
+    # staying far below the 6 h GitHub-hosted job limit.
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set output paths
+        # Crawler outputs, consumed by cfpurge. The runner context is not available in env blocks.
+        run: |
+          {
+            echo "PURGE_LIST=$RUNNER_TEMP/purge-list.txt"
+            echo "WARM_LIST=$RUNNER_TEMP/warm-list.txt"
+            echo "DRY_RUN_OUT=$RUNNER_TEMP/dry-run-out"
+          } >> "$GITHUB_ENV"
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: crawler/go.mod
+
+      - name: Crawl
+        id: crawl
+        # The crawler exits non-zero on OSV or retraction failure, but only after it
+        # published everything else. Keep going so reload, purge and warm-up still
+        # run; the last step fails the workflow to notify us. Data is never deleted.
+        continue-on-error: true
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          CRAWLER_MAX_DEPTH: ${{ inputs.max_depth || 2 }}
+          # Dry run gets no storage credentials at all, so it cannot write to the buckets.
+          S3_ENDPOINT: ${{ !inputs.dry_run && secrets.S3_ENDPOINT || '' }}
+          S3_REGION: ${{ !inputs.dry_run && secrets.S3_REGION || '' }}
+          S3_ACCESS_KEY_ID: ${{ !inputs.dry_run && secrets.S3_ACCESS_KEY_ID || '' }}
+          S3_SECRET_ACCESS_KEY: ${{ !inputs.dry_run && secrets.S3_SECRET_ACCESS_KEY || '' }}
+          S3_DATA_BUCKET: ${{ !inputs.dry_run && secrets.S3_DATA_BUCKET || '' }}
+          S3_RAW_BUCKET: ${{ !inputs.dry_run && secrets.S3_RAW_BUCKET || '' }}
+          S3_FORCE_PATH_STYLE: ${{ !inputs.dry_run && vars.S3_FORCE_PATH_STYLE || '' }}
+          S3_CHECKSUM_MODE: ${{ !inputs.dry_run && vars.S3_CHECKSUM_MODE || '' }}
+        run: |
+          args=(-seeds seeds.txt -purge-list "$PURGE_LIST" -warm-list "$WARM_LIST" -site-url "$SITE_URL")
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(-out "$DRY_RUN_OUT")
+          fi
+          cd crawler
+          go run . "${args[@]}"
+
+      - name: Upload purge and warm lists (dry run)
+        if: ${{ !cancelled() && inputs.dry_run }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: dry-run-lists
+          path: |
+            ${{ env.PURGE_LIST }}
+            ${{ env.WARM_LIST }}
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Reload server data
+        if: ${{ !inputs.dry_run }}
+        env:
+          RELOAD_TOKEN: ${{ secrets.RELOAD_TOKEN }}
+        # The server re-reads the global files from storage. Retries cover a restart
+        # or a transient 5xx; --retry-all-errors includes connection failures.
+        run: |
+          curl -fsS -X POST \
+            --retry 3 --retry-delay 10 --retry-all-errors --max-time 60 \
+            -H "Authorization: Bearer $RELOAD_TOKEN" \
+            "$SITE_URL/internal/reload"
+
+      - name: Purge cache by URL
+        if: ${{ !inputs.dry_run }}
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_ZONE_ID: ${{ secrets.CF_ZONE_ID }}
+        run: cd scripts/ci/cfpurge && go run . purge -list "$PURGE_LIST"
+
+      - name: Warm up pages
+        if: ${{ !inputs.dry_run }}
+        # Purged URLs plus new version pages, at most 20 req/s.
+        run: cd scripts/ci/cfpurge && go run . warm -list "$PURGE_LIST" -list "$WARM_LIST"
+
+      - name: Fail because the crawl failed
+        # Runs even when reload or purge failed, so a crawl failure is never masked.
+        if: ${{ always() && steps.crawl.outcome == 'failure' }}
+        run: |
+          echo "::error::Crawler exited non-zero. Data that was valid is published; check the Crawl step logs (OSV or retraction refresh most likely)."
+          exit 1

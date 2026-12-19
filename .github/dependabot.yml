@@ -6,7 +6,17 @@ updates:
       interval: monthly
 
   - package-ecosystem: gomod
-    directory: /proxy
+    directory: /server
+    schedule:
+      interval: monthly
+
+  - package-ecosystem: gomod
+    directory: /crawler
+    schedule:
+      interval: monthly
+
+  - package-ecosystem: gomod
+    directory: /scripts/ci/cfpurge
     schedule:
       interval: monthly
 
