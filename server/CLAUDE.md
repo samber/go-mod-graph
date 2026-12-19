@@ -2,8 +2,8 @@
 
 ## Purpose
 
-- One Go binary: SPA (`app/dist` embedded), hardened GOPROXY relay, health, Prometheus metrics.
-- SSR pages (`/m/...`) come later: see `docs/specs/programmatic-seo-ssr.md`.
+- One Go binary: SPA (`app/dist` embedded), hardened GOPROXY relay, health, Prometheus metrics, SSR SEO pages.
+- Spec: `docs/specs/programmatic-seo-ssr.md`. Data contract: `docs/specs/data-schema-v1.md`.
 
 ## Routes
 
@@ -11,13 +11,19 @@
 - `/proxy?path=<GOPROXY path>&proxy=<https upstream>`: relay. `proxy` defaults to `https://proxy.golang.org`.
 - `/health`: JSON status, version, Go version, start time.
 - `/metrics`: Prometheus text, basic auth. Route absent unless both credentials are set.
+- SSR (handler names in `httpx.Handlers`): `/m/<module>/` (`module_hub`), `/m/<module>/@<version>/` (`module_version`), `/compare/<a>-vs-<b>/` (`compare`), `/top/` and `/top/<n>/` (`top`), `/feed/` (`feed`), `/feed/<YYYY-Www>/` (`feed_week`), `/feed.xml` (`feed_xml`), `/badge/<module>.svg` (`badge`), `/sitemaps/<file>` (`sitemap`, streamed from the data API), `/robots.txt` (`robots`), `POST /internal/reload` (`reload`, absent without `RELOAD_TOKEN`).
+- Module paths in URLs are exact (case-sensitive, never folded); `/@` splits module and version. Trailing-slash and `@latest` redirects are 301.
+- Unknown module, version or path: HTML 404 (`pages.NotFoundHandler`, also used by the SPA catch-all). Data API failure: 503 + `Retry-After: 30` + `no-store`.
 
 ## Env vars
 
 - `PORT` (default `8080`).
 - `TRUSTED_ORIGINS`: comma list, validated as origins. Only the FIRST entry is used: it is the static `Access-Control-Allow-Origin` of every `/proxy` response. Default `https://go-mod-graph.samber.dev,http://localhost:5173`. Local dev: `TRUSTED_ORIGINS=http://localhost:5173`. Replaces `ALLOWED_ORIGINS`.
 - `METRICS_USER`, `METRICS_PASSWORD`: `/metrics` basic auth.
-- `GOMEMLIMIT`: set on Clever Cloud (Go runtime, not read by code).
+- `DATA_BASE_URL`: data API root, default `https://api.go-mod-graph.samber.dev/v1/`. https only (http allowed for localhost).
+- `DATA_DIR`: dev only. Read a crawler `-out` directory (contains `v1/`) instead of the API.
+- `RELOAD_TOKEN`: enables `POST /internal/reload` with `Authorization: Bearer <token>` (constant-time check). Reloads advisories, retractions, catalog, compare pairs, feed; clears the LRUs. A failed reload keeps the old data.
+- `GOMEMLIMIT`: set on Clever Cloud (Go runtime, not read by code). Spec value `400MiB`.
 
 ## Layout
 
@@ -29,6 +35,10 @@
 - `internal/bots`: traffic class, crawler, verified, referral source.
 - `internal/metrics`: registry, collectors, basic-auth handler.
 - `internal/config`: env parsing.
+- `internal/data`: data API client (HTTP + `DATA_DIR`, gzip, 5 s timeout, 1 retry, 404 vs 503), schema types, `Store` (global files in memory, LRUs 100 MB versions / 50 MB indexes, singleflight), advisory range matching, slugs.
+- `internal/lru`: byte-budget LRU.
+- `internal/pages`: handlers, `html/template` templates, hashed CSS (`static/site.css`, < 10 KB), inline SVG (graph, chart, badge). Golden files in `testdata/` (`go test ./internal/pages -update`).
+- `internal/datatest`: hand-made schema v1 fixtures and an httptest data API for tests.
 
 ## Commands
 
@@ -47,10 +57,21 @@ Run all before saying done:
 - `cd server && golangci-lint run ./...`
 - CI (`.github/workflows/build.yml`) runs `make build`, `gofmt`, `go vet`, race tests. `golangci-lint` runs locally only.
 
+## SSR rules
+
+- Zero client JS. The only `<script>` is the JSON-LD data block. One `<h1>`, self canonical, `noindex, follow` when the version graph equals the previous release (`diff` empty, previous not null).
+- Title and description never carry advisory counts.
+- Output is deterministic: no clock, no map iteration. ETag = hash of the body.
+- Cache-Control per route class: constants in `internal/pages/pages.go` (spec §7).
+- Only the catalog (`modules.json`) gates module pages: unknown modules never reach the data API.
+- Seeds are ranked by `used_by` at load (max 2,000 index reads); more seeds still list in `/top/<n>/`.
+- Weekly feed pages derive from `feed.json` (last 1,000 releases): only closed weeks fully inside that window exist.
+
 ## Metrics
 
 - Request series carry `handler` (name registered with `httpx.Named`, never a raw path), `method`, `status_class`, `class`.
 - Add a handler: add its name to `httpx.Handlers`, wrap with `httpx.Named`, add a case to the per-handler metrics test.
+- SSR series: `data_fetch_*`, `lru_*`, `render_*`, `advisories_loaded`, `retractions_loaded`, `modules_indexed`, `data_reload_*`, `data_age_seconds` (`internal/metrics/seo.go`).
 - Cardinality: worst case ~16k histogram series, realistic 2-3k. Warn the user before adding a label to `http_request_duration_seconds`.
 - Bot classes and crawler allowlist: `internal/bots/rules.go`. Keep the allowlist near 50 names.
 
