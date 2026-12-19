@@ -1,0 +1,54 @@
+{{define "content"}}
+{{template "crumbs" .Crumbs}}
+<h1>{{.A.Module}} vs {{.B.Module}}</h1>
+<p class="lede">{{.Lede}}</p>
+<div class="table-wrap"><table class="t-cmp">
+<caption>Latest release of each module</caption>
+<thead><tr><th scope="col">Metric<th scope="col"><a href="{{.A.Href}}">{{.A.Module}}</a><th scope="col"><a href="{{.B.Href}}">{{.B.Module}}</a></thead>
+<tbody>
+<tr><th scope="row">Latest version<td><a href="{{.A.Href}}">{{.A.Version}}</a><td><a href="{{.B.Href}}">{{.B.Version}}</a>
+<tr><th scope="row">Released<td>{{.A.Date}}<td>{{.B.Date}}
+<tr><th scope="row">Direct dependencies<td>{{.A.Direct}}<td>{{.B.Direct}}
+<tr><th scope="row">Total dependencies<td>{{.A.Total}}<td>{{.B.Total}}
+<tr><th scope="row">Maximum depth<td>{{.A.Depth}}<td>{{.B.Depth}}
+<tr><th scope="row">Go directive<td>{{if .A.Go}}{{.A.Go}}{{else}}none{{end}}<td>{{if .B.Go}}{{.B.Go}}{{else}}none{{end}}
+</tbody>
+</table></div>
+
+<h2 id="shared">Shared dependencies ({{.SharedCount}})</h2>
+{{- if .Shared}}
+<div class="table-wrap"><table class="t-shared">
+<thead><tr><th scope="col">Module<th scope="col">Version in {{.A.Module}}<th scope="col">Version in {{.B.Module}}</thead>
+<tbody>
+{{range .Shared}}<tr><td>{{if .Href}}<a href="{{.Href}}">{{.Path}}</a>{{else}}{{.Path}}{{end}}<td>{{.VersionA}}<td>{{.VersionB}}
+{{end}}</tbody>
+</table></div>
+{{- else}}
+<p>The two modules have no dependency in common.</p>
+{{- end}}
+
+{{- range .Only}}
+<h2 id="{{.ID}}">Only in {{.Module}} ({{.Count}})</h2>
+{{- if .Rows}}
+<ul class="link-list">{{range .Rows}}<li class="mono">{{if .Href}}<a href="{{.Href}}">{{.Path}}</a>{{else}}{{.Path}}{{end}} <span class="muted">{{.Version}}</span>{{end}}</ul>
+{{- else}}
+<p>Every dependency of {{.Module}} also appears in the other module.</p>
+{{- end}}
+{{- end}}
+
+<h2 id="advisories">{{.AdvisoryLabel}}</h2>
+<p class="muted">Advisory data covers the module versions selected by Go's minimal version selection and comes from the OSV database. It does not tell whether your code calls the affected functions: run <a href="{{.GovulncheckURL}}" rel="noopener">govulncheck</a> for reachability.</p>
+{{- range .Advisories}}
+<h3>{{.Module}}</h3>
+{{- if .Rows}}
+<div class="table-wrap"><table class="t-adv">
+<thead><tr><th scope="col">Advisory<th scope="col">Module<th scope="col">Version<th scope="col">Fixed in<th scope="col">Summary</thead>
+<tbody>
+{{range .Rows}}<tr><td><a class="bad" href="{{.URL}}" rel="noopener">{{.ID}}</a><td>{{if .Href}}<a href="{{.Href}}">{{.Module}}</a>{{else}}{{.Module}}{{end}}<td>{{.Version}}<td>{{if .Fixed}}{{.Fixed}}{{else}}no fix yet{{end}}<td>{{.Summary}}
+{{end}}</tbody>
+</table></div>
+{{- else}}
+<p>No known advisories.</p>
+{{- end}}
+{{- end}}
+{{end}}

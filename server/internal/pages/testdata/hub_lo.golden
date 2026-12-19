@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>github.com/samber/lo dependencies (v1.1.0): 2 direct, 6 total | Go Module Graph</title>
+<meta name="description" content="github.com/samber/lo v1.1.0 depends on 2 modules directly and 6 modules in total (dependency depth 3). See the dependency graph, version history, advisories and badge.">
+<link rel="canonical" href="https://go-mod-graph.samber.dev/m/github.com/samber/lo/">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/assets/site.553c3900.css">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Go Module Graph">
+<meta property="og:title" content="github.com/samber/lo dependencies (v1.1.0): 2 direct, 6 total | Go Module Graph">
+<meta property="og:description" content="github.com/samber/lo v1.1.0 depends on 2 modules directly and 6 modules in total (dependency depth 3). See the dependency graph, version history, advisories and badge.">
+<meta property="og:url" content="https://go-mod-graph.samber.dev/m/github.com/samber/lo/">
+<meta property="og:image" content="https://go-mod-graph.samber.dev/overview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="github.com/samber/lo dependencies (v1.1.0): 2 direct, 6 total | Go Module Graph">
+<meta name="twitter:description" content="github.com/samber/lo v1.1.0 depends on 2 modules directly and 6 modules in total (dependency depth 3). See the dependency graph, version history, advisories and badge.">
+<meta name="twitter:image" content="https://go-mod-graph.samber.dev/overview.png">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"SoftwareSourceCode","codeRepositoryUrl":"https://github.com/samber/lo","dateModified":"2026-02-10","description":"github.com/samber/lo v1.1.0 depends on 2 modules directly and 6 modules in total (dependency depth 3). See the dependency graph, version history, advisories and badge.","name":"github.com/samber/lo","programmingLanguage":"Go","url":"https://go-mod-graph.samber.dev/m/github.com/samber/lo/","version":"v1.1.0"},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://go-mod-graph.samber.dev/","name":"Home","position":1},{"@type":"ListItem","item":"https://go-mod-graph.samber.dev/m/github.com/samber/lo/","name":"github.com/samber/lo","position":2}]}]}</script>
+</head>
+<body>
+<a class="skip-link" href="#content">Skip to content</a>
+<header class="site-header"><div class="wrap">
+<a class="brand" href="/"><img src="/logo.svg" alt="" width="32" height="32">Go Module Graph</a>
+<nav class="site-nav" aria-label="Main"><a href="/top/">Top modules</a><a href="/feed/">Recent releases</a><a href="/">Interactive graph</a></nav>
+</div></header>
+<main id="content" class="wrap">
+
+<nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><span aria-current="page">github.com/samber/lo</span></li></ol></nav>
+<h1>github.com/samber/lo dependencies</h1>
+<p class="lede">github.com/samber/lo v1.1.0 has 2 direct dependencies and 6 in total, maximum depth 3, Go 1.21. Released 2026-02-10. <span class="tag">indexed seed</span></p>
+<div class="notice warn" role="note"><strong>Retracted dependency.</strong> example.com/retracted v1.0.0 is retracted: published by mistake</div>
+<dl class="stats">
+<div class="stat"><dt>Direct dependencies</dt><dd>2</dd></div>
+<div class="stat"><dt>Total dependencies</dt><dd>6<small>transitive, root excluded</small></dd></div>
+<div class="stat"><dt>Maximum depth</dt><dd>3</dd></div>
+<div class="stat"><dt>Go directive</dt><dd>1.21</dd></div>
+<div class="stat"><dt>Released</dt><dd>2026-02-10<small>v1.1.0</small></dd></div>
+</dl>
+<p><a class="button" href="/?mod=github.com%2Fsamber%2Flo&amp;version=v1.1.0">Open interactive graph</a> <a href="https://pkg.go.dev/github.com/samber/lo" rel="noopener">pkg.go.dev</a></p>
+
+<h2 id="graph">Dependency graph</h2>
+<p class="muted">Showing 6 of 7 modules: up to 2 levels from the root, closest first. The tables below list every module.</p>
+<div class="graph-scroll" role="region" aria-label="Dependency graph of github.com/samber/lo" tabindex="0"><svg xmlns="http://www.w3.org/2000/svg" class="graph-svg" role="img" aria-labelledby="graph-title graph-desc" width="708" height="196" viewBox="-4 -4 708 196"><title id="graph-title">Dependency graph of github.com/samber/lo v1.1.0</title><desc id="graph-desc">Layered graph of github.com/samber/lo v1.1.0 and its dependencies up to depth 2: 6 modules shown of 7.</desc><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="g-arrow" d="M0 0L10 5L0 10z"/></marker></defs><g><polyline class="g-edge" points="350,28 230,80"/><polyline class="g-edge" points="350,28 470,80"/><polyline class="g-edge" points="230,108 110,160"/><polyline class="g-edge" points="230,108 350,160"/><polyline class="g-edge" points="230,108 590,160"/></g><g><g class="g-node g-root"><rect x="240" y="0" width="220" height="28"/><text x="248" y="14">github.com/samber/lo</text></g><a href="/m/github.com/Azure/example-sdk/"><g class="g-node"><rect x="120" y="80" width="220" height="28"/><text x="128" y="94">github.com/Azure/example-sdk</text></g></a><g class="g-node"><rect x="360" y="80" width="220" height="28"/><text x="368" y="94">golang.org/x/text</text></g><a href="/m/example.com/dep-only/"><g class="g-node"><rect x="0" y="160" width="220" height="28"/><text x="8" y="174">example.com/dep-only</text></g></a><g class="g-node"><rect x="240" y="160" width="220" height="28"/><text x="248" y="174">example.com/retracted</text></g><g class="g-node"><rect x="480" y="160" width="220" height="28"/><text x="488" y="174">example.com/unfixed</text></g></g></svg></div>
+
+<h2 id="direct">Direct dependencies (2)</h2>
+<div class="table-wrap"><table class="t-deps">
+<caption>Modules required directly by github.com/samber/lo v1.1.0</caption>
+<thead><tr><th scope="col">Module<th scope="col">Selected version<th scope="col">Type<th scope="col">Depth<th scope="col">Advisories</thead>
+<tbody>
+<tr><td><a href="/m/github.com/Azure/example-sdk/">github.com/Azure/example-sdk</a><td>v0.2.0<td>direct<td>1<td>
+<tr><td>golang.org/x/text<td>v0.3.0<td>direct<td>1<td><a class="bad" href="https://pkg.go.dev/vuln/GO-2026-0001" rel="noopener">GO-2026-0001</a> 
+</tbody>
+</table></div>
+<h2 id="all">Transitive dependencies (4)</h2>
+<div class="table-wrap"><table class="t-deps">
+<caption>Modules pulled in indirectly by github.com/samber/lo v1.1.0, closest first</caption>
+<thead><tr><th scope="col">Module<th scope="col">Selected version<th scope="col">Type<th scope="col">Depth<th scope="col">Advisories</thead>
+<tbody>
+<tr><td><a href="/m/example.com/dep-only/">example.com/dep-only</a><td>v1.0.0<td>indirect<td>2<td>
+<tr><td>example.com/retracted<td>v1.0.0<td>indirect<td>2<td>
+<tr><td>example.com/unfixed<td>v1.0.0<td>indirect<td>2<td><a class="bad" href="https://pkg.go.dev/vuln/GO-2026-0002" rel="noopener">GO-2026-0002</a> 
+<tr><td>example.com/deep<td>v1.0.0<td>indirect<td>3<td>
+</tbody>
+</table></div>
+<h3>Modules that could not be fetched</h3>
+<p class="muted">The proxy returned an error for these go.mod files, so their own dependencies are missing from the counts above.</p>
+<ul><li class="mono">example.com/gone@v1.0.0: 404</li></ul>
+<h2 id="changes">Changes since v1.0.0</h2>
+<p>Compared with the previous release, <a href="/m/github.com/samber/lo/@v1.0.0/">v1.0.0</a>.</p><h3>Added (5)</h3><ul><li class="mono"><a href="/m/example.com/dep-only/">example.com/dep-only</a> v1.0.0
+<li class="mono">example.com/deep v1.0.0
+<li class="mono">example.com/retracted v1.0.0
+<li class="mono">example.com/unfixed v1.0.0
+<li class="mono"><a href="/m/github.com/Azure/example-sdk/">github.com/Azure/example-sdk</a> v0.2.0
+</ul><h3>Upgraded (1)</h3><ul><li class="mono">golang.org/x/text v0.2.0 to v0.3.0
+</ul>
+
+<h2 id="advisories">Known advisories in selected dependency versions</h2>
+<p class="muted" id="advisory-note">Advisory data covers the module versions selected by Go's minimal version selection and comes from the OSV database. It does not tell whether your code calls the affected functions: run <a href="https://go.dev/doc/tutorial/govulncheck" rel="noopener">govulncheck</a> for reachability.</p>
+<div class="table-wrap"><table class="t-adv">
+<thead><tr><th scope="col">Advisory<th scope="col">Module<th scope="col">Version<th scope="col">Fixed in<th scope="col">Summary</thead>
+<tbody>
+<tr><td><a class="bad" href="https://pkg.go.dev/vuln/GO-2026-0001" rel="noopener">GO-2026-0001</a><br><span class="muted">CVE-2026-0001, GHSA-aaaa-bbbb-cccc</span><td>golang.org/x/text<td>v0.3.0<td>v0.3.8<td>Parsing flaw in x/text
+<tr><td><a class="bad" href="https://pkg.go.dev/vuln/GO-2026-0002" rel="noopener">GO-2026-0002</a><br><span class="muted">CVE-2026-0002</span><td>example.com/unfixed<td>v1.0.0<td>no fix yet<td>Unfixed flaw in example.com/unfixed
+</tbody>
+</table></div>
+<h2 id="versions">Version history</h2>
+<p class="muted">Stable releases only, newest first. Counts use the same method as above, applied to each version.</p>
+<svg xmlns="http://www.w3.org/2000/svg" class="chart-svg" role="img" aria-labelledby="chart-title" width="640" height="160" viewBox="0 0 640 160"><title id="chart-title">Total dependencies of github.com/samber/lo per release</title><line class="c-axis" x1="28" y1="132" x2="612" y2="132"/><path class="c-line" d="M28 132 L612 28"/><circle class="c-dot" cx="28" cy="132" r="3"><title>v1.0.0: 1 dependencies</title></circle><circle class="c-dot" cx="612" cy="28" r="3"><title>v1.1.0: 6 dependencies</title></circle><text class="c-label" x="28" y="146">v1.0.0</text><text class="c-label" x="612" y="146" text-anchor="end">v1.1.0</text><text class="c-label" x="22" y="28" text-anchor="end">6</text><text class="c-label" x="22" y="132" text-anchor="end">1</text></svg>
+<div class="table-wrap"><table class="t-hist">
+<thead><tr><th scope="col">Version<th scope="col">Released<th scope="col">Direct<th scope="col">Total<th scope="col">Depth</thead>
+<tbody>
+<tr><td><a href="/m/github.com/samber/lo/@v1.1.0/">v1.1.0</a> <span class="tag">latest</span><td>2026-02-10<td>2<td>6<td>3
+<tr><td><a href="/m/github.com/samber/lo/@v1.0.0/">v1.0.0</a> <span class="tag bad">retracted</span><td>2026-01-05<td>1<td>1<td>1
+</tbody>
+</table></div>
+<h2 id="retractions">Retracted versions</h2>
+<ul><li class="mono">v1.0.0: broken release</li></ul>
+<h2 id="compare">Compare</h2>
+<ul><li><a href="/compare/lo-vs-example-sdk/">github.com/samber/lo vs github.com/Azure/example-sdk</a></ul>
+<h2 id="badge">Add a badge to your README</h2>
+<p><img src="/badge/github.com/samber/lo.svg" alt="Dependency count badge for github.com/samber/lo" height="20"></p>
+<p>Markdown</p>
+<pre><code>[![deps](https://go-mod-graph.samber.dev/badge/github.com/samber/lo.svg)](https://go-mod-graph.samber.dev/m/github.com/samber/lo/)</code></pre>
+<p>HTML</p>
+<pre><code>&lt;a href=&#34;https://go-mod-graph.samber.dev/m/github.com/samber/lo/&#34;&gt;&lt;img src=&#34;https://go-mod-graph.samber.dev/badge/github.com/samber/lo.svg&#34; alt=&#34;Dependency count of github.com/samber/lo&#34;&gt;&lt;/a&gt;</code></pre>
+<p class="muted">The badge shows the total dependency count of the latest release and links back to this page.</p>
+
+</main>
+<footer class="site-footer"><div class="wrap">
+<p>Dependency graphs are computed from the go.mod files published on proxy.golang.org. Advisory data comes from <a href="https://osv.dev">OSV.dev</a>, the Go Vulnerability Database and the GitHub Advisory Database. Data licensed CC-BY-4.0.</p>
+<p><a href="/top/">Top modules</a> · <a href="/feed/">Recent releases</a> · <a href="/feed.xml">Atom feed</a> · <a href="/">Interactive graph</a> · <a href="https://github.com/samber/go-mod-graph">Source on GitHub</a></p>
+</div></footer>
+</body>
+</html>

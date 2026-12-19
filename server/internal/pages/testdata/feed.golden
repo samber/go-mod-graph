@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Recent Go module releases and their dependencies | Go Module Graph</title>
+<meta name="description" content="Latest Go module releases with their dependency counts. Browse by ISO week or subscribe to the Atom feed.">
+<link rel="canonical" href="https://go-mod-graph.samber.dev/feed/">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/assets/site.553c3900.css">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Go Module Graph">
+<meta property="og:title" content="Recent Go module releases and their dependencies | Go Module Graph">
+<meta property="og:description" content="Latest Go module releases with their dependency counts. Browse by ISO week or subscribe to the Atom feed.">
+<meta property="og:url" content="https://go-mod-graph.samber.dev/feed/">
+<meta property="og:image" content="https://go-mod-graph.samber.dev/overview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Recent Go module releases and their dependencies | Go Module Graph">
+<meta name="twitter:description" content="Latest Go module releases with their dependency counts. Browse by ISO week or subscribe to the Atom feed.">
+<meta name="twitter:image" content="https://go-mod-graph.samber.dev/overview.png">
+</head>
+<body>
+<a class="skip-link" href="#content">Skip to content</a>
+<header class="site-header"><div class="wrap">
+<a class="brand" href="/"><img src="/logo.svg" alt="" width="32" height="32">Go Module Graph</a>
+<nav class="site-nav" aria-label="Main"><a href="/top/">Top modules</a><a href="/feed/">Recent releases</a><a href="/">Interactive graph</a></nav>
+</div></header>
+<main id="content" class="wrap">
+
+<nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><span aria-current="page">Recent releases</span></li></ol></nav>
+<h1>Recent Go module releases</h1>
+<p class="lede">The 4 most recent releases crawled, with the number of modules each one depends on. <a href="/feed.xml">Atom feed</a>.</p>
+<div class="table-wrap"><table class="t-feed">
+<thead><tr><th scope="col">Module<th scope="col">Version<th scope="col">Released<th scope="col">Dependencies</thead>
+<tbody>
+<tr><td>github.com/Azure/example-sdk<td><a href="/m/github.com/Azure/example-sdk/@v0.2.0/">v0.2.0</a><td>2026-02-17<td>1
+<tr><td>github.com/samber/lo<td><a href="/m/github.com/samber/lo/@v1.1.0/">v1.1.0</a><td>2026-02-10<td>6
+<tr><td>github.com/Azure/example-sdk<td><a href="/m/github.com/Azure/example-sdk/@v0.1.0/">v0.1.0</a><td>2026-01-20<td>1
+<tr><td>github.com/samber/lo<td><a href="/m/github.com/samber/lo/@v1.0.0/">v1.0.0</a><td>2026-01-05<td>1
+</tbody>
+</table></div>
+<h2 id="weeks">Browse by week</h2>
+<ul class="link-list"><li><a href="/feed/2026-W07/">2026-W07</a><li><a href="/feed/2026-W04/">2026-W04</a><li><a href="/feed/2026-W02/">2026-W02</a></ul>
+
+</main>
+<footer class="site-footer"><div class="wrap">
+<p>Dependency graphs are computed from the go.mod files published on proxy.golang.org. Advisory data comes from <a href="https://osv.dev">OSV.dev</a>, the Go Vulnerability Database and the GitHub Advisory Database. Data licensed CC-BY-4.0.</p>
+<p><a href="/top/">Top modules</a> · <a href="/feed/">Recent releases</a> · <a href="/feed.xml">Atom feed</a> · <a href="/">Interactive graph</a> · <a href="https://github.com/samber/go-mod-graph">Source on GitHub</a></p>
+</div></footer>
+</body>
+</html>

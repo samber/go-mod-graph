@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>github.com/samber/lo vs github.com/Azure/example-sdk: dependencies compared | Go Module Graph</title>
+<meta name="description" content="github.com/samber/lo has 6 dependencies (2 direct), github.com/Azure/example-sdk has 1 dependency (1 direct). They share 1 module.">
+<link rel="canonical" href="https://go-mod-graph.samber.dev/compare/lo-vs-example-sdk/">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/assets/site.553c3900.css">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Go Module Graph">
+<meta property="og:title" content="github.com/samber/lo vs github.com/Azure/example-sdk: dependencies compared | Go Module Graph">
+<meta property="og:description" content="github.com/samber/lo has 6 dependencies (2 direct), github.com/Azure/example-sdk has 1 dependency (1 direct). They share 1 module.">
+<meta property="og:url" content="https://go-mod-graph.samber.dev/compare/lo-vs-example-sdk/">
+<meta property="og:image" content="https://go-mod-graph.samber.dev/overview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="github.com/samber/lo vs github.com/Azure/example-sdk: dependencies compared | Go Module Graph">
+<meta name="twitter:description" content="github.com/samber/lo has 6 dependencies (2 direct), github.com/Azure/example-sdk has 1 dependency (1 direct). They share 1 module.">
+<meta name="twitter:image" content="https://go-mod-graph.samber.dev/overview.png">
+</head>
+<body>
+<a class="skip-link" href="#content">Skip to content</a>
+<header class="site-header"><div class="wrap">
+<a class="brand" href="/"><img src="/logo.svg" alt="" width="32" height="32">Go Module Graph</a>
+<nav class="site-nav" aria-label="Main"><a href="/top/">Top modules</a><a href="/feed/">Recent releases</a><a href="/">Interactive graph</a></nav>
+</div></header>
+<main id="content" class="wrap">
+
+<nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/top/">Top modules</a></li><li><span aria-current="page">github.com/samber/lo vs github.com/Azure/example-sdk</span></li></ol></nav>
+<h1>github.com/samber/lo vs github.com/Azure/example-sdk</h1>
+<p class="lede">github.com/samber/lo v1.1.0 has 6 dependencies; github.com/Azure/example-sdk v0.2.0 has 1 dependency. 1 module appear in both graphs.</p>
+<div class="table-wrap"><table class="t-cmp">
+<caption>Latest release of each module</caption>
+<thead><tr><th scope="col">Metric<th scope="col"><a href="/m/github.com/samber/lo/">github.com/samber/lo</a><th scope="col"><a href="/m/github.com/Azure/example-sdk/">github.com/Azure/example-sdk</a></thead>
+<tbody>
+<tr><th scope="row">Latest version<td><a href="/m/github.com/samber/lo/">v1.1.0</a><td><a href="/m/github.com/Azure/example-sdk/">v0.2.0</a>
+<tr><th scope="row">Released<td>2026-02-10<td>2026-02-17
+<tr><th scope="row">Direct dependencies<td>2<td>1
+<tr><th scope="row">Total dependencies<td>6<td>1
+<tr><th scope="row">Maximum depth<td>3<td>1
+<tr><th scope="row">Go directive<td>1.21<td>1.21
+</tbody>
+</table></div>
+
+<h2 id="shared">Shared dependencies (1)</h2>
+<div class="table-wrap"><table class="t-shared">
+<thead><tr><th scope="col">Module<th scope="col">Version in github.com/samber/lo<th scope="col">Version in github.com/Azure/example-sdk</thead>
+<tbody>
+<tr><td><a href="/m/example.com/dep-only/">example.com/dep-only</a><td>v1.0.0<td>v1.0.0
+</tbody>
+</table></div>
+<h2 id="only-a">Only in github.com/samber/lo (5)</h2>
+<ul class="link-list"><li class="mono">example.com/deep <span class="muted">v1.0.0</span><li class="mono">example.com/retracted <span class="muted">v1.0.0</span><li class="mono">example.com/unfixed <span class="muted">v1.0.0</span><li class="mono"><a href="/m/github.com/Azure/example-sdk/">github.com/Azure/example-sdk</a> <span class="muted">v0.2.0</span><li class="mono">golang.org/x/text <span class="muted">v0.3.0</span></ul>
+<h2 id="only-b">Only in github.com/Azure/example-sdk (0)</h2>
+<p>Every dependency of github.com/Azure/example-sdk also appears in the other module.</p>
+
+<h2 id="advisories">Known advisories in selected dependency versions</h2>
+<p class="muted">Advisory data covers the module versions selected by Go's minimal version selection and comes from the OSV database. It does not tell whether your code calls the affected functions: run <a href="https://go.dev/doc/tutorial/govulncheck" rel="noopener">govulncheck</a> for reachability.</p>
+<h3>github.com/samber/lo</h3>
+<div class="table-wrap"><table class="t-adv">
+<thead><tr><th scope="col">Advisory<th scope="col">Module<th scope="col">Version<th scope="col">Fixed in<th scope="col">Summary</thead>
+<tbody>
+<tr><td><a class="bad" href="https://pkg.go.dev/vuln/GO-2026-0002" rel="noopener">GO-2026-0002</a><td>example.com/unfixed<td>v1.0.0<td>no fix yet<td>Unfixed flaw in example.com/unfixed
+<tr><td><a class="bad" href="https://pkg.go.dev/vuln/GO-2026-0001" rel="noopener">GO-2026-0001</a><td>golang.org/x/text<td>v0.3.0<td>v0.3.8<td>Parsing flaw in x/text
+</tbody>
+</table></div>
+<h3>github.com/Azure/example-sdk</h3>
+<p>No known advisories.</p>
+
+</main>
+<footer class="site-footer"><div class="wrap">
+<p>Dependency graphs are computed from the go.mod files published on proxy.golang.org. Advisory data comes from <a href="https://osv.dev">OSV.dev</a>, the Go Vulnerability Database and the GitHub Advisory Database. Data licensed CC-BY-4.0.</p>
+<p><a href="/top/">Top modules</a> · <a href="/feed/">Recent releases</a> · <a href="/feed.xml">Atom feed</a> · <a href="/">Interactive graph</a> · <a href="https://github.com/samber/go-mod-graph">Source on GitHub</a></p>
+</div></footer>
+</body>
+</html>

@@ -16,11 +16,27 @@ const (
 	HandlerHealth   = "health"
 	HandlerMetrics  = "metrics"
 	HandlerNotFound = "not_found"
+
+	// SSR page handlers (internal/pages).
+	HandlerModuleHub     = "module_hub"
+	HandlerModuleVersion = "module_version"
+	HandlerCompare       = "compare"
+	HandlerTop           = "top"
+	HandlerFeed          = "feed"
+	HandlerFeedWeek      = "feed_week"
+	HandlerFeedXML       = "feed_xml"
+	HandlerBadge         = "badge"
+	HandlerSitemap       = "sitemap"
+	HandlerRobots        = "robots"
+	HandlerReload        = "reload"
 )
 
-// Handlers lists every valid handler label value. SSR routes (module_hub, module_version, ...)
-// are added here when they exist.
-var Handlers = []string{HandlerSPA, HandlerAsset, HandlerProxy, HandlerHealth, HandlerMetrics, HandlerNotFound}
+// Handlers lists every valid handler label value.
+var Handlers = []string{
+	HandlerSPA, HandlerAsset, HandlerProxy, HandlerHealth, HandlerMetrics, HandlerNotFound,
+	HandlerModuleHub, HandlerModuleVersion, HandlerCompare, HandlerTop, HandlerFeed, HandlerFeedWeek,
+	HandlerFeedXML, HandlerBadge, HandlerSitemap, HandlerRobots, HandlerReload,
+}
 
 type holderKey struct{}
 

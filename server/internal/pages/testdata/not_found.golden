@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Page not found | Go Module Graph</title>
+<meta name="description" content="This page does not exist.">
+<meta name="robots" content="noindex, follow">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/assets/site.553c3900.css">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Go Module Graph">
+<meta property="og:title" content="Page not found | Go Module Graph">
+<meta property="og:description" content="This page does not exist.">
+<meta property="og:image" content="https://go-mod-graph.samber.dev/overview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Page not found | Go Module Graph">
+<meta name="twitter:description" content="This page does not exist.">
+<meta name="twitter:image" content="https://go-mod-graph.samber.dev/overview.png">
+</head>
+<body>
+<a class="skip-link" href="#content">Skip to content</a>
+<header class="site-header"><div class="wrap">
+<a class="brand" href="/"><img src="/logo.svg" alt="" width="32" height="32">Go Module Graph</a>
+<nav class="site-nav" aria-label="Main"><a href="/top/">Top modules</a><a href="/feed/">Recent releases</a><a href="/">Interactive graph</a></nav>
+</div></header>
+<main id="content" class="wrap">
+
+<h1>Page not found</h1>
+<p class="lede">This page does not exist. The module may not be crawled yet, or the URL is mistyped.</p>
+<ul>
+<li><a href="/top/">Browse the top modules</a></li>
+<li><a href="/feed/">See recent releases</a></li>
+<li><a href="/">Open the interactive graph for any module</a></li>
+</ul>
+
+</main>
+<footer class="site-footer"><div class="wrap">
+<p>Dependency graphs are computed from the go.mod files published on proxy.golang.org. Advisory data comes from <a href="https://osv.dev">OSV.dev</a>, the Go Vulnerability Database and the GitHub Advisory Database. Data licensed CC-BY-4.0.</p>
+<p><a href="/top/">Top modules</a> · <a href="/feed/">Recent releases</a> · <a href="/feed.xml">Atom feed</a> · <a href="/">Interactive graph</a> · <a href="https://github.com/samber/go-mod-graph">Source on GitHub</a></p>
+</div></footer>
+</body>
+</html>

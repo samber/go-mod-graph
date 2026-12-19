@@ -1,0 +1,120 @@
+{{define "depshead"}}<thead><tr><th scope="col">Module<th scope="col">Selected version<th scope="col">Type<th scope="col">Depth<th scope="col">Advisories</thead>{{end}}
+{{define "deprows"}}{{range .}}<tr><td>{{if .Href}}<a href="{{.Href}}">{{.Path}}</a>{{else}}{{.Path}}{{end}}<td>{{.Version}}<td>{{.Kind}}<td>{{.Depth}}<td>{{range .Advisory}}<a class="bad" href="{{.URL}}" rel="noopener">{{.ID}}</a> {{end}}
+{{end}}{{end}}
+{{define "changes"}}{{range .}}<li class="mono">{{if .Href}}<a href="{{.Href}}">{{.Path}}</a>{{else}}{{.Path}}{{end}} {{if .Version}}{{.Version}}{{else}}{{.From}} to {{.To}}{{end}}
+{{end}}{{end}}
+{{define "content"}}
+{{template "crumbs" .Crumbs}}
+<h1>{{.H1}}</h1>
+<p class="lede">{{.Lede}}{{if .Seed}} <span class="tag">indexed seed</span>{{end}}</p>
+{{- if .OwnRetraction}}
+<div class="notice warn" role="note"><strong>Retracted version.</strong> The author of {{.OwnRetraction.Module}} retracted {{.OwnRetraction.Version}}: {{.OwnRetraction.Rationale}}</div>
+{{- end}}
+{{- range .DepRetractions}}
+<div class="notice warn" role="note"><strong>Retracted dependency.</strong> {{if .Href}}<a href="{{.Href}}">{{.Module}}</a>{{else}}{{.Module}}{{end}} {{.Version}} is retracted: {{.Rationale}}</div>
+{{- end}}
+{{- if .NewerVersion}}
+<div class="notice" role="note">A newer version is available: <a href="{{.NewerVersion.Href}}">{{.NewerVersion.Text}}</a>.</div>
+{{- end}}
+<dl class="stats">
+<div class="stat"><dt>Direct dependencies</dt><dd>{{.Direct}}</dd></div>
+<div class="stat"><dt>Total dependencies</dt><dd>{{.Total}}<small>transitive, root excluded</small></dd></div>
+<div class="stat"><dt>Maximum depth</dt><dd>{{.MaxDepth}}</dd></div>
+<div class="stat"><dt>Go directive</dt><dd>{{if .GoVersion}}{{.GoVersion}}{{else}}none{{end}}</dd></div>
+<div class="stat"><dt>Released</dt><dd>{{.Released}}<small>{{.Version}}</small></dd></div>
+</dl>
+<p><a class="button" href="{{.AppURL}}">Open interactive graph</a> <a href="{{.PkgGoDev}}" rel="noopener">pkg.go.dev</a></p>
+{{- if or .PrevRelease .NextRelease}}
+<nav class="pager" aria-label="Releases">{{if .PrevRelease}}<a rel="prev" href="{{.PrevRelease.Href}}">Previous release {{.PrevRelease.Text}}</a>{{else}}<span></span>{{end}}{{if .NextRelease}}<a rel="next" href="{{.NextRelease.Href}}">Next release {{.NextRelease.Text}}</a>{{end}}</nav>
+{{- end}}
+
+<h2 id="graph">Dependency graph</h2>
+<p class="muted">{{.GraphNote}}</p>
+<div class="graph-scroll" role="region" aria-label="Dependency graph of {{.Module}}" tabindex="0">{{.GraphSVG}}</div>
+
+<h2 id="direct">Direct dependencies ({{.DirectCount}})</h2>
+{{- if .DirectRows}}
+<div class="table-wrap"><table class="t-deps">
+<caption>Modules required directly by {{.Module}} {{.Version}}</caption>
+{{template "depshead"}}
+<tbody>
+{{template "deprows" .DirectRows}}</tbody>
+</table></div>
+{{- else}}
+<p>This module version has no dependencies.</p>
+{{- end}}
+
+{{- if .IndirectCount}}
+<h2 id="all">Transitive dependencies ({{.IndirectCount}})</h2>
+<div class="table-wrap"><table class="t-deps">
+<caption>Modules pulled in indirectly by {{.Module}} {{.Version}}, closest first{{if .IndirectTruncated}}; the first {{len .IndirectRows}} are listed, open the interactive graph for the rest{{end}}</caption>
+{{template "depshead"}}
+<tbody>
+{{template "deprows" .IndirectRows}}</tbody>
+</table></div>
+{{- end}}
+{{- if .FetchErrors}}
+<h3>Modules that could not be fetched</h3>
+<p class="muted">The proxy returned an error for these go.mod files, so their own dependencies are missing from the counts above.</p>
+<ul>{{range .FetchErrors}}<li class="mono">{{.Path}}@{{.Version}}: {{.Reason}}</li>{{end}}</ul>
+{{- end}}
+
+{{- if .HasPrevious}}
+<h2 id="changes">Changes since {{.Previous.Text}}</h2>
+<p>Compared with the previous release, <a href="{{.Previous.Href}}">{{.Previous.Text}}</a>.{{if not (or .Added .Removed .Upgraded .Downgraded)}} The dependency graph is identical.{{end}}</p>
+{{- if .Added}}<h3>Added ({{len .Added}})</h3><ul>{{template "changes" .Added}}</ul>{{end}}
+{{- if .Removed}}<h3>Removed ({{len .Removed}})</h3><ul>{{template "changes" .Removed}}</ul>{{end}}
+{{- if .Upgraded}}<h3>Upgraded ({{len .Upgraded}})</h3><ul>{{template "changes" .Upgraded}}</ul>{{end}}
+{{- if .Downgraded}}<h3>Downgraded ({{len .Downgraded}})</h3><ul>{{template "changes" .Downgraded}}</ul>{{end}}
+{{- if .DiffMore}}<p class="muted">Long lists are cut after {{.DiffCap}} entries per group.</p>{{end}}
+{{- end}}
+
+<h2 id="advisories">{{.AdvisoryLabel}}</h2>
+<p class="muted" id="advisory-note">Advisory data covers the module versions selected by Go's minimal version selection and comes from the OSV database. It does not tell whether your code calls the affected functions: run <a href="{{.GovulncheckURL}}" rel="noopener">govulncheck</a> for reachability.</p>
+{{- if .Advisories}}
+<div class="table-wrap"><table class="t-adv">
+<thead><tr><th scope="col">Advisory<th scope="col">Module<th scope="col">Version<th scope="col">Fixed in<th scope="col">Summary</thead>
+<tbody>
+{{range .Advisories}}<tr><td><a class="bad" href="{{.URL}}" rel="noopener">{{.ID}}</a>{{if .Aliases}}<br><span class="muted">{{.Aliases}}</span>{{end}}<td>{{if .Href}}<a href="{{.Href}}">{{.Module}}</a>{{else}}{{.Module}}{{end}}<td>{{.Version}}<td>{{if .Fixed}}{{.Fixed}}{{else}}no fix yet{{end}}<td>{{.Summary}}
+{{end}}</tbody>
+</table></div>
+{{- else}}
+<p>No known advisories for {{.Module}} {{.Version}} or its dependencies at the selected versions.</p>
+{{- end}}
+
+{{- if .IsHub}}
+<h2 id="versions">Version history</h2>
+<p class="muted">Stable releases only, newest first. Counts use the same method as above, applied to each version.</p>
+{{- if .ChartSVG}}
+{{.ChartSVG}}
+{{- end}}
+<div class="table-wrap"><table class="t-hist">
+<thead><tr><th scope="col">Version<th scope="col">Released<th scope="col">Direct<th scope="col">Total<th scope="col">Depth</thead>
+<tbody>
+{{range .History}}<tr><td><a href="{{.Href}}">{{.Version}}</a>{{if .Current}} <span class="tag">latest</span>{{end}}{{if .Retracted}} <span class="tag bad">retracted</span>{{end}}<td>{{.Date}}<td>{{.Direct}}<td>{{.Total}}<td>{{.Depth}}
+{{end}}</tbody>
+</table></div>
+{{- if .ModuleRanges}}
+<h2 id="retractions">Retracted versions</h2>
+<ul>{{range .ModuleRanges}}<li class="mono">{{.Version}}: {{.Rationale}}</li>{{end}}</ul>
+{{- end}}
+{{- if .UsedBy}}
+<h2 id="used-by">Used by</h2>
+<p class="muted">Crawled modules whose latest release depends on {{.Module}}{{if gt .UsedByTotal (len .UsedBy)}} (first {{len .UsedBy}} of {{.UsedByTotal}}){{end}}.</p>
+<ul class="link-list">{{range .UsedBy}}<li><a href="{{.Href}}">{{.Text}}</a>{{end}}</ul>
+{{- end}}
+{{- if .Compares}}
+<h2 id="compare">Compare</h2>
+<ul>{{range .Compares}}<li><a href="{{.Href}}">{{.Text}}</a>{{end}}</ul>
+{{- end}}
+<h2 id="badge">Add a badge to your README</h2>
+<p><img src="{{.BadgeURL}}" alt="Dependency count badge for {{.Module}}" height="20"></p>
+<p>Markdown</p>
+<pre><code>{{.BadgeMarkdown}}</code></pre>
+<p>HTML</p>
+<pre><code>{{.BadgeHTML}}</code></pre>
+<p class="muted">The badge shows the total dependency count of the latest release and links back to this page.</p>
+{{- else}}
+<p class="muted"><a href="{{.LatestHref}}">All versions and the latest release of {{.Module}}</a></p>
+{{- end}}
+{{end}}

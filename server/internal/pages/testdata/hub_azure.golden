@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>github.com/Azure/example-sdk dependencies (v0.2.0): 1 direct, 1 total | Go Module Graph</title>
+<meta name="description" content="github.com/Azure/example-sdk v0.2.0 depends on 1 module directly and 1 module in total (dependency depth 1). See the dependency graph, version history, advisories and badge.">
+<link rel="canonical" href="https://go-mod-graph.samber.dev/m/github.com/Azure/example-sdk/">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/assets/site.553c3900.css">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Go Module Graph">
+<meta property="og:title" content="github.com/Azure/example-sdk dependencies (v0.2.0): 1 direct, 1 total | Go Module Graph">
+<meta property="og:description" content="github.com/Azure/example-sdk v0.2.0 depends on 1 module directly and 1 module in total (dependency depth 1). See the dependency graph, version history, advisories and badge.">
+<meta property="og:url" content="https://go-mod-graph.samber.dev/m/github.com/Azure/example-sdk/">
+<meta property="og:image" content="https://go-mod-graph.samber.dev/overview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="github.com/Azure/example-sdk dependencies (v0.2.0): 1 direct, 1 total | Go Module Graph">
+<meta name="twitter:description" content="github.com/Azure/example-sdk v0.2.0 depends on 1 module directly and 1 module in total (dependency depth 1). See the dependency graph, version history, advisories and badge.">
+<meta name="twitter:image" content="https://go-mod-graph.samber.dev/overview.png">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"SoftwareSourceCode","codeRepositoryUrl":"https://github.com/Azure/example-sdk","dateModified":"2026-02-17","description":"github.com/Azure/example-sdk v0.2.0 depends on 1 module directly and 1 module in total (dependency depth 1). See the dependency graph, version history, advisories and badge.","name":"github.com/Azure/example-sdk","programmingLanguage":"Go","url":"https://go-mod-graph.samber.dev/m/github.com/Azure/example-sdk/","version":"v0.2.0"},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://go-mod-graph.samber.dev/","name":"Home","position":1},{"@type":"ListItem","item":"https://go-mod-graph.samber.dev/m/github.com/Azure/example-sdk/","name":"github.com/Azure/example-sdk","position":2}]}]}</script>
+</head>
+<body>
+<a class="skip-link" href="#content">Skip to content</a>
+<header class="site-header"><div class="wrap">
+<a class="brand" href="/"><img src="/logo.svg" alt="" width="32" height="32">Go Module Graph</a>
+<nav class="site-nav" aria-label="Main"><a href="/top/">Top modules</a><a href="/feed/">Recent releases</a><a href="/">Interactive graph</a></nav>
+</div></header>
+<main id="content" class="wrap">
+
+<nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><span aria-current="page">github.com/Azure/example-sdk</span></li></ol></nav>
+<h1>github.com/Azure/example-sdk dependencies</h1>
+<p class="lede">github.com/Azure/example-sdk v0.2.0 has 1 direct dependency and 1 in total, maximum depth 1, Go 1.21. Released 2026-02-17. <span class="tag">indexed seed</span></p>
+<dl class="stats">
+<div class="stat"><dt>Direct dependencies</dt><dd>1</dd></div>
+<div class="stat"><dt>Total dependencies</dt><dd>1<small>transitive, root excluded</small></dd></div>
+<div class="stat"><dt>Maximum depth</dt><dd>1</dd></div>
+<div class="stat"><dt>Go directive</dt><dd>1.21</dd></div>
+<div class="stat"><dt>Released</dt><dd>2026-02-17<small>v0.2.0</small></dd></div>
+</dl>
+<p><a class="button" href="/?mod=github.com%2FAzure%2Fexample-sdk&amp;version=v0.2.0">Open interactive graph</a> <a href="https://pkg.go.dev/github.com/Azure/example-sdk" rel="noopener">pkg.go.dev</a></p>
+
+<h2 id="graph">Dependency graph</h2>
+<p class="muted">All 2 modules are shown.</p>
+<div class="graph-scroll" role="region" aria-label="Dependency graph of github.com/Azure/example-sdk" tabindex="0"><svg xmlns="http://www.w3.org/2000/svg" class="graph-svg" role="img" aria-labelledby="graph-title graph-desc" width="228" height="116" viewBox="-4 -4 228 116"><title id="graph-title">Dependency graph of github.com/Azure/example-sdk v0.2.0</title><desc id="graph-desc">Layered graph of github.com/Azure/example-sdk v0.2.0 and its dependencies up to depth 2: 2 modules shown of 2.</desc><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="g-arrow" d="M0 0L10 5L0 10z"/></marker></defs><g><polyline class="g-edge" points="110,28 110,80"/></g><g><g class="g-node g-root"><rect x="0" y="0" width="220" height="28"/><text x="8" y="14">github.com/Azure/example-sdk</text></g><a href="/m/example.com/dep-only/"><g class="g-node"><rect x="0" y="80" width="220" height="28"/><text x="8" y="94">example.com/dep-only</text></g></a></g></svg></div>
+
+<h2 id="direct">Direct dependencies (1)</h2>
+<div class="table-wrap"><table class="t-deps">
+<caption>Modules required directly by github.com/Azure/example-sdk v0.2.0</caption>
+<thead><tr><th scope="col">Module<th scope="col">Selected version<th scope="col">Type<th scope="col">Depth<th scope="col">Advisories</thead>
+<tbody>
+<tr><td><a href="/m/example.com/dep-only/">example.com/dep-only</a><td>v1.0.0<td>direct<td>1<td>
+</tbody>
+</table></div>
+<h2 id="changes">Changes since v0.1.0</h2>
+<p>Compared with the previous release, <a href="/m/github.com/Azure/example-sdk/@v0.1.0/">v0.1.0</a>. The dependency graph is identical.</p>
+
+<h2 id="advisories">Known advisories in selected dependency versions</h2>
+<p class="muted" id="advisory-note">Advisory data covers the module versions selected by Go's minimal version selection and comes from the OSV database. It does not tell whether your code calls the affected functions: run <a href="https://go.dev/doc/tutorial/govulncheck" rel="noopener">govulncheck</a> for reachability.</p>
+<p>No known advisories for github.com/Azure/example-sdk v0.2.0 or its dependencies at the selected versions.</p>
+<h2 id="versions">Version history</h2>
+<p class="muted">Stable releases only, newest first. Counts use the same method as above, applied to each version.</p>
+<svg xmlns="http://www.w3.org/2000/svg" class="chart-svg" role="img" aria-labelledby="chart-title" width="640" height="160" viewBox="0 0 640 160"><title id="chart-title">Total dependencies of github.com/Azure/example-sdk per release</title><line class="c-axis" x1="28" y1="132" x2="612" y2="132"/><path class="c-line" d="M28 132 L612 132"/><circle class="c-dot" cx="28" cy="132" r="3"><title>v0.1.0: 1 dependencies</title></circle><circle class="c-dot" cx="612" cy="132" r="3"><title>v0.2.0: 1 dependencies</title></circle><text class="c-label" x="28" y="146">v0.1.0</text><text class="c-label" x="612" y="146" text-anchor="end">v0.2.0</text><text class="c-label" x="22" y="28" text-anchor="end">1</text><text class="c-label" x="22" y="132" text-anchor="end">1</text></svg>
+<div class="table-wrap"><table class="t-hist">
+<thead><tr><th scope="col">Version<th scope="col">Released<th scope="col">Direct<th scope="col">Total<th scope="col">Depth</thead>
+<tbody>
+<tr><td><a href="/m/github.com/Azure/example-sdk/@v0.2.0/">v0.2.0</a> <span class="tag">latest</span><td>2026-02-17<td>1<td>1<td>1
+<tr><td><a href="/m/github.com/Azure/example-sdk/@v0.1.0/">v0.1.0</a><td>2026-01-20<td>1<td>1<td>1
+</tbody>
+</table></div>
+<h2 id="used-by">Used by</h2>
+<p class="muted">Crawled modules whose latest release depends on github.com/Azure/example-sdk.</p>
+<ul class="link-list"><li><a href="/m/github.com/samber/lo/">github.com/samber/lo (v1.1.0)</a></ul>
+<h2 id="compare">Compare</h2>
+<ul><li><a href="/compare/lo-vs-example-sdk/">github.com/samber/lo vs github.com/Azure/example-sdk</a></ul>
+<h2 id="badge">Add a badge to your README</h2>
+<p><img src="/badge/github.com/Azure/example-sdk.svg" alt="Dependency count badge for github.com/Azure/example-sdk" height="20"></p>
+<p>Markdown</p>
+<pre><code>[![deps](https://go-mod-graph.samber.dev/badge/github.com/Azure/example-sdk.svg)](https://go-mod-graph.samber.dev/m/github.com/Azure/example-sdk/)</code></pre>
+<p>HTML</p>
+<pre><code>&lt;a href=&#34;https://go-mod-graph.samber.dev/m/github.com/Azure/example-sdk/&#34;&gt;&lt;img src=&#34;https://go-mod-graph.samber.dev/badge/github.com/Azure/example-sdk.svg&#34; alt=&#34;Dependency count of github.com/Azure/example-sdk&#34;&gt;&lt;/a&gt;</code></pre>
+<p class="muted">The badge shows the total dependency count of the latest release and links back to this page.</p>
+
+</main>
+<footer class="site-footer"><div class="wrap">
+<p>Dependency graphs are computed from the go.mod files published on proxy.golang.org. Advisory data comes from <a href="https://osv.dev">OSV.dev</a>, the Go Vulnerability Database and the GitHub Advisory Database. Data licensed CC-BY-4.0.</p>
+<p><a href="/top/">Top modules</a> · <a href="/feed/">Recent releases</a> · <a href="/feed.xml">Atom feed</a> · <a href="/">Interactive graph</a> · <a href="https://github.com/samber/go-mod-graph">Source on GitHub</a></p>
+</div></footer>
+</body>
+</html>
