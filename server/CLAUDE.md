@@ -59,8 +59,8 @@ Run all before saying done:
 
 ## SSR rules
 
-- Site chrome: navbar and footer markup lives twice, in `app/index.html` (static, SPA) and `internal/pages/templates/chrome.gohtml` (SSR). A test compares them: edit both. One stylesheet, `app/public/site-chrome.css`, served by the SPA handler (cached 1 h) and linked by both. The SPA mounts its theme/settings buttons into the empty `#nav-actions` slot.
-- Zero client JS. The only `<script>` is the JSON-LD data block. One `<h1>`, self canonical, `noindex, follow` when the version graph equals the previous release (`diff` empty, previous not null).
+- Site chrome: navbar and footer markup lives twice, in `app/index.html` (static, SPA) and `internal/pages/templates/chrome.gohtml` (SSR). A test compares them: edit both. One stylesheet, `app/public/site-chrome.css`, served by the SPA handler (cached 1 h) and linked by both. Navbar: brand, links Interactive `/`, Top, Recent (`aria-current="page"` on the current one, `head.Section`), no search form. The theme toggle is static markup in both; the SPA binds it in `useDarkMode`, SSR pages via `theme.js`. The SPA mounts only its settings button into the empty `#nav-actions` slot. Design tokens (slate neutrals, one blue accent, radii 6/8/12 px, `--page-w` 72rem shared by navbar, SSR content and SPA search) live in `site-chrome.css`; the SPA `--color-*` variables alias them.
+- No client JS except the theme toggle script (`static/theme.js`, hashed `/assets/theme.<hash>.js`, `defer`, same origin, CSP `script-src 'self'`, no inline script). It shares the SPA storage key `go-mod-graph.darkMode` and `<html>` classes `dark`/`light`; without JS the CSS follows `prefers-color-scheme`. The other `<script>` is the JSON-LD data block. One `<h1>`, self canonical, `noindex, follow` when the version graph equals the previous release (`diff` empty, previous not null).
 - Title and description never carry advisory counts.
 - Output is deterministic: no clock, no map iteration. ETag = hash of the body.
 - Cache-Control per route class: constants in `internal/pages/pages.go` (spec §7).

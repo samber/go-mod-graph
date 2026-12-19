@@ -167,6 +167,7 @@ func (h *Handlers) feed(r *http.Request) (*response, error) {
 	}
 	view.Head = h.head("Recent Go module releases and their dependencies | "+SiteName,
 		"Latest Go module releases with their dependency counts. Browse by ISO week or subscribe to the Atom feed.", "/feed/", false)
+	view.Head.Section = "feed"
 	body, err := h.exec(httpx.HandlerFeed, "feed", view)
 	if err != nil {
 		return nil, err
@@ -219,6 +220,7 @@ func (h *Handlers) feedWeek(r *http.Request, rest string) (*response, error) {
 	}
 	view.Head = h.head("Go module releases of "+week.String()+" | "+SiteName,
 		plural(len(releases), "Go module release", "Go module releases")+" in ISO week "+week.String()+", with their dependency counts.", path, false)
+	view.Head.Section = "feed"
 	body, err := h.exec(httpx.HandlerFeedWeek, "feed", view)
 	if err != nil {
 		return nil, err

@@ -6,8 +6,7 @@
 }
 
 .empty-state {
-  height: 100%;
-  overflow-y: auto;
+  /* No inner scroll: the page itself scrolls (see the body rules in index.css). */
   display: flex;
   align-items: flex-start;
   justify-content: center;

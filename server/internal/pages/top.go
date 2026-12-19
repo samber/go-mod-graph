@@ -109,6 +109,7 @@ func (h *Handlers) top(r *http.Request) (*response, error) {
 		description = "Go modules " + strconv.Itoa(view.First) + " to " + strconv.Itoa(view.Last) + " of " + strconv.Itoa(total) + " with dependency graph pages."
 	}
 	view.Head = h.head(title, description, topPagePath(page), false)
+	view.Head.Section = "top"
 
 	body, err := h.exec(httpx.HandlerTop, "top", view)
 	if err != nil {

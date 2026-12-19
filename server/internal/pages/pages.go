@@ -54,7 +54,7 @@ const (
 	retryAfterSeconds = 30
 
 	// contentSecurityPolicy: the pages load one same-origin stylesheet and same-origin images, no script.
-	contentSecurityPolicy = "default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 	// svgSecurityPolicy locks a standalone SVG (badge): it may not load or run anything.
 	svgSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 
@@ -95,6 +95,9 @@ var templateFS embed.FS
 //go:embed static/site.css
 var siteCSS []byte
 
+//go:embed static/theme.js
+var themeJS []byte
+
 // RenderObserver receives render events for metrics.
 type RenderObserver interface {
 	Rendered(pageType string, elapsed time.Duration)
@@ -130,6 +133,8 @@ type Handlers struct {
 	cssPath   string
 	css       []byte
 	cssETag   string
+	jsPath    string
+	jsETag    string
 }
 
 // New parses the embedded templates and hashes the stylesheet.
@@ -154,6 +159,9 @@ func New(o Options) (*Handlers, error) {
 	h.css = siteCSS
 	h.cssETag = `"` + hex.EncodeToString(sum[:8]) + `"`
 	h.cssPath = "/assets/site." + hex.EncodeToString(sum[:4]) + ".css"
+	jsSum := sha256.Sum256(themeJS)
+	h.jsETag = `"` + hex.EncodeToString(jsSum[:8]) + `"`
+	h.jsPath = "/assets/theme." + hex.EncodeToString(jsSum[:4]) + ".js"
 
 	h.templates = map[string]*template.Template{}
 	for _, name := range []string{"module", "compare", "top", "feed", "notfound"} {
@@ -170,10 +178,14 @@ func New(o Options) (*Handlers, error) {
 // CSSPath is the hashed URL of the stylesheet.
 func (h *Handlers) CSSPath() string { return h.cssPath }
 
+// JSPath is the hashed URL of the theme toggle script, the only client JS of the SSR pages.
+func (h *Handlers) JSPath() string { return h.jsPath }
+
 // Register mounts every route on mux, each under its metrics handler name.
 func (h *Handlers) Register(mux *http.ServeMux) {
 	ro := httpx.ReadOnly
 	mux.Handle("GET "+h.cssPath, httpx.Named(httpx.HandlerAsset, http.HandlerFunc(h.serveCSS)))
+	mux.Handle("GET "+h.jsPath, httpx.Named(httpx.HandlerAsset, http.HandlerFunc(h.serveJS)))
 	// ServeMux would answer a missing trailing slash with a 307; the spec asks for a 301 (§6).
 	slashRedirects := map[string]string{"/m": httpx.HandlerModuleHub, "/compare": httpx.HandlerCompare, "/top": httpx.HandlerTop, "/feed": httpx.HandlerFeed}
 	for path, name := range slashRedirects {
@@ -200,16 +212,25 @@ func (h *Handlers) NotFoundHandler() http.Handler {
 }
 
 func (h *Handlers) serveCSS(w http.ResponseWriter, r *http.Request) {
+	serveImmutable(w, r, "text/css; charset=utf-8", h.cssETag, "site.css", h.css)
+}
+
+func (h *Handlers) serveJS(w http.ResponseWriter, r *http.Request) {
+	serveImmutable(w, r, "text/javascript; charset=utf-8", h.jsETag, "theme.js", themeJS)
+}
+
+// serveImmutable answers GET and HEAD for a content-hashed static asset.
+func serveImmutable(w http.ResponseWriter, r *http.Request, contentType, etag, name string, body []byte) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	w.Header().Set("ETag", h.cssETag)
+	w.Header().Set("ETag", etag)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	http.ServeContent(w, r, "site.css", time.Time{}, bytes.NewReader(h.css))
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(body))
 }
 
 // response is a finished answer, before headers are written.
@@ -333,12 +354,15 @@ type head struct {
 	NoIndex     bool
 	JSONLD      template.JS
 	CSS         string
-	SiteName    string
-	OGImage     string
+	JS          string
+	// Section is the navbar link of the current page ("top", "feed"), empty elsewhere.
+	Section  string
+	SiteName string
+	OGImage  string
 }
 
 func (h *Handlers) head(title, description, canonicalPath string, noindex bool) head {
-	hd := head{Title: title, Description: description, NoIndex: noindex, CSS: h.cssPath, SiteName: SiteName, OGImage: h.siteURL + "/overview.png"}
+	hd := head{Title: title, Description: description, NoIndex: noindex, CSS: h.cssPath, JS: h.jsPath, SiteName: SiteName, OGImage: h.siteURL + "/overview.png"}
 	if canonicalPath != "" {
 		hd.Canonical = h.absolute(canonicalPath)
 	}

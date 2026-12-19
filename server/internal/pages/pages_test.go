@@ -144,10 +144,14 @@ func TestIndexablePagesRules(t *testing.T) {
 			require.Equal(t, http.StatusOK, rec.Code)
 			body := rec.Body.String()
 
-			// Zero client JS: the only <script> is the JSON-LD data block.
+			// No client JS except the theme toggle script: the others are the JSON-LD data block.
 			for _, s := range scriptRE.FindAllString(body, -1) {
+				if s == `<script src="`+e.pages.JSPath()+`" defer>` {
+					continue
+				}
 				require.Equal(t, `<script type="application/ld+json">`, s, "client script in %s", p)
 			}
+			require.Contains(t, body, `<script src="`+e.pages.JSPath()+`" defer></script>`)
 			require.Less(t, len(body), maxHTMLBytes, "HTML budget")
 			require.Len(t, h1RE.FindAllString(body, -1), 1, "exactly one <h1>")
 
@@ -163,7 +167,8 @@ func TestIndexablePagesRules(t *testing.T) {
 			require.Contains(t, body, `<link rel="stylesheet" href="`+e.pages.CSSPath()+`">`)
 			require.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
 			require.Contains(t, rec.Header().Get("Content-Security-Policy"), "default-src 'none'")
-			require.NotContains(t, rec.Header().Get("Content-Security-Policy"), "script-src")
+			require.Contains(t, rec.Header().Get("Content-Security-Policy"), "script-src 'self';", "same-origin scripts only, no inline script")
+			require.NotContains(t, rec.Header().Get("Content-Security-Policy"), "unsafe-inline")
 		})
 	}
 }
@@ -486,6 +491,9 @@ func TestMarkupIsEscaped(t *testing.T) {
 	require.NotContains(t, body, "<script>alert(1)")
 	require.Contains(t, body, "&lt;/title&gt;&lt;script&gt;alert(1)&lt;/script&gt; &amp; &#34;quoted&#34;")
 	for _, s := range scriptRE.FindAllString(body, -1) {
+		if strings.HasPrefix(s, `<script src="/assets/theme.`) {
+			continue
+		}
 		require.Equal(t, `<script type="application/ld+json">`, s)
 	}
 }
@@ -734,8 +742,9 @@ func TestVersionCellsDoNotWrapAndModulesBreakAtSlashes(t *testing.T) {
 	body := newEnv(t, "").get(versionLo).Body.String()
 	require.Contains(t, body, "golang.org/<wbr>x/<wbr>text", "advisory modules wrap only after a slash")
 	css := string(newEnv(t, "").pages.CSSForTest())
-	require.Contains(t, css, ".t-adv td:nth-child(3),.t-adv td:nth-child(4)")
+	require.Contains(t, css, ".t-adv td:is(:nth-child(3),:nth-child(4))")
 	require.Contains(t, css, "white-space:nowrap")
+	require.Contains(t, css, ".t-adv :is(th,td):is(:nth-child(1),:nth-child(3),:nth-child(4)){width:1%}", "ID, version and Fixed in shrink to content, Summary takes the rest")
 }
 
 // chromeBlock extracts the element that starts with open and ends with closeTag, whitespace-normalised.
@@ -746,6 +755,7 @@ func chromeBlock(t *testing.T, doc, open, closeTag string) string {
 	j := strings.Index(doc[i:], closeTag)
 	require.GreaterOrEqual(t, j, 0, "missing %s", closeTag)
 	block := doc[i : i+j+len(closeTag)]
+	block = strings.ReplaceAll(block, ` aria-current="page"`, "") // the current link differs per page
 	block = regexp.MustCompile(`>\s+<`).ReplaceAllString(block, "><")
 	return strings.TrimSpace(regexp.MustCompile(`\s+`).ReplaceAllString(block, " "))
 }
@@ -764,22 +774,51 @@ func TestNavbarAndFooterMatchTheStaticSPAMarkup(t *testing.T) {
 }
 
 func TestNavbarContent(t *testing.T) {
-	body := newEnv(t, "").get(hubLo).Body.String()
+	e := newEnv(t, "")
+	body := e.get(hubLo).Body.String()
 	nav := chromeBlock(t, body, `<header class="site-nav-bar">`, `</header>`)
-	require.Contains(t, nav, `<span>Go Module Dependency Graph</span>`)
-	require.Contains(t, nav, `<form class="site-search" action="/" method="get" role="search"><input type="search" name="mod"`)
-	require.Contains(t, nav, `aria-label="Top Go modules">Top</a>`)
-	require.Contains(t, nav, `aria-label="Recent releases">Recent</a>`)
-	require.Less(t, strings.Index(nav, `>Top</a>`), strings.Index(nav, `>Recent</a>`))
+	require.Contains(t, nav, `<a class="site-brand" href="/" aria-label="Go Module Dependency Graph">`)
+	require.Contains(t, nav, `<span class="site-brand-name">Go Module Dependency Graph</span>`)
+	require.Contains(t, nav, `<a href="/">Interactive</a><a href="/top/">Top</a><a href="/feed/">Recent</a>`)
+	require.NotContains(t, nav, "<form", "no search form in the navbar")
+	require.NotContains(t, nav, "Analyze")
 	require.Contains(t, nav, `href="https://github.com/samber/go-mod-graph"`)
 	require.Contains(t, nav, `<span id="nav-actions"></span>`, "empty slot for the SPA controls")
+	require.Contains(t, nav, `<button class="theme-toggle" id="theme-toggle" type="button"`)
+	require.Less(t, strings.Index(nav, `class="site-github"`), strings.Index(nav, `id="theme-toggle"`), "the toggle is the rightmost control")
+	require.NotContains(t, nav, `aria-current`, "a module page is none of the three sections")
 	require.NotContains(t, body, "Interactive graph")
 	require.Contains(t, body, `<link rel="stylesheet" href="/site-chrome.css">`)
 	foot := chromeBlock(t, body, `<footer class="site-footer">`, `</footer>`)
 	for _, want := range []string{`>Top modules</a>`, `>Recent releases</a>`, `>GitHub</a>`, `>Sponsor</a>`, "CC-BY 4.0", "OSV.dev"} {
 		require.Contains(t, foot, want)
 	}
-	require.Contains(t, newEnv(t, "").get(hubLo).Header().Get("Content-Security-Policy"), "form-action 'self'", "the search form must be allowed to submit")
+}
+
+func TestNavbarMarksTheCurrentSection(t *testing.T) {
+	e := newEnv(t, "")
+	for path, want := range map[string]string{
+		"/top/":           `<a href="/top/" aria-current="page">Top</a>`,
+		"/feed/":          `<a href="/feed/" aria-current="page">Recent</a>`,
+		"/feed/2026-W07/": `<a href="/feed/" aria-current="page">Recent</a>`,
+	} {
+		body := e.get(path).Body.String()
+		require.Contains(t, body, want, path)
+		nav := body[strings.Index(body, `<header class="site-nav-bar">`):strings.Index(body, `</header>`)]
+		require.Equal(t, 1, strings.Count(nav, `aria-current`), "exactly one current link in "+path)
+	}
+}
+
+func TestThemeScript(t *testing.T) {
+	e := newEnv(t, "")
+	path := e.pages.JSPath()
+	require.Regexp(t, `^/assets/theme\.[0-9a-f]{8}\.js$`, path)
+	rec := e.get(path)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "text/javascript; charset=utf-8", rec.Header().Get("Content-Type"))
+	require.Equal(t, "public, max-age=31536000, immutable", rec.Header().Get("Cache-Control"))
+	require.Less(t, rec.Body.Len(), 1536, "about 1 KB")
+	require.Contains(t, rec.Body.String(), "go-mod-graph.darkMode", "same storage key as the SPA")
 }
 
 func TestEveryGoldenPageIsUnderTheHTMLBudget(t *testing.T) {

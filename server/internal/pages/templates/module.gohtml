@@ -23,7 +23,7 @@
 <div class="stat"><dt>Go directive</dt><dd>{{if .GoVersion}}{{.GoVersion}}{{else}}none{{end}}</dd></div>
 <div class="stat"><dt>Released</dt><dd>{{.Released}}<small>{{.Version}}</small></dd></div>
 </dl>
-<p><a class="button" href="{{.AppURL}}">Explore the graph</a> <a href="{{.PkgGoDev}}" rel="noopener">pkg.go.dev</a></p>
+<p class="actions"><a class="button" href="{{.AppURL}}">Explore the graph</a><a class="button secondary" href="{{.PkgGoDev}}" rel="noopener">pkg.go.dev</a></p>
 {{- if or .PrevRelease .NextRelease}}
 <nav class="pager" aria-label="Releases">{{if .PrevRelease}}<a rel="prev" href="{{.PrevRelease.Href}}">Previous release {{.PrevRelease.Text}}</a>{{else}}<span></span>{{end}}{{if .NextRelease}}<a rel="next" href="{{.NextRelease.Href}}">Next release {{.NextRelease.Text}}</a>{{end}}</nav>
 {{- end}}
@@ -61,7 +61,7 @@
 
 {{- if .HasPrevious}}
 <h2 id="changes">Changes since {{.Previous.Text}}</h2>
-<p>Compared with the previous release, <a href="{{.Previous.Href}}">{{.Previous.Text}}</a>.{{if not (or .Added .Removed .Upgraded .Downgraded)}} The dependency graph is identical.{{end}}</p>
+{{if or .Added .Removed .Upgraded .Downgraded}}<p>Dependency changes compared with the previous release, <a href="{{.Previous.Href}}">{{.Previous.Text}}</a>.</p>{{else}}<p>No dependency changes since the previous release, <a href="{{.Previous.Href}}">{{.Previous.Text}}</a>.</p>{{end}}
 {{- if .Added}}<h3>Added ({{len .Added}})</h3><ul>{{template "changes" .Added}}</ul>{{end}}
 {{- if .Removed}}<h3>Removed ({{len .Removed}})</h3><ul>{{template "changes" .Removed}}</ul>{{end}}
 {{- if .Upgraded}}<h3>Upgraded ({{len .Upgraded}})</h3><ul>{{template "changes" .Upgraded}}</ul>{{end}}

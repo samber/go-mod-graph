@@ -34,7 +34,7 @@ const nodeTypes = {
 function App() {
   const posthog = usePostHog();
   // Dark mode hook
-  const { isDark, toggleDarkMode } = useDarkMode();
+  useDarkMode();
   // Settings state using localStorage hooks
   const [proxyUrl, setProxyUrl] = useState(() => {
     return localStorage.getItem(STORAGE_KEYS.PROXY_URL) || 'https://proxy.golang.org';
@@ -199,14 +199,12 @@ function App() {
 
   return (
     <div className="app">
-      {/* Theme and settings controls live in the static navbar (portal into #nav-actions) */}
+      {/* The theme toggle is static navbar markup bound by useDarkMode; settings portal into #nav-actions */}
       <NavActions
         onSettingsToggle={() => {
           if (!showSettings) posthog?.capture('settings_opened');
           setShowSettings(!showSettings);
         }}
-        isDarkMode={isDark}
-        onDarkModeToggle={toggleDarkMode}
       />
 
       {/* Settings Panel */}
