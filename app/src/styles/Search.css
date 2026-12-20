@@ -1,7 +1,7 @@
 /* Search Form component styles */
 
 .search {
-  background-color: var(--color-bg);
+  background-color: var(--color-bg-tertiary);
   border-bottom: 1px solid var(--color-border-light);
   padding: var(--spacing-2xl) 0;
   width: 100%;
