@@ -3,16 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
@@ -22,10 +18,8 @@ const (
 	defaultS3OpTimeout = 60 * time.Second
 	// SDK default (3) is too low for a multi-minute job against a flaky link; 5 matches the proxy client.
 	defaultS3Attempts = 5
-	// Largest object the crawler reads back (sitemaps are the biggest, a few MB).
-	maxS3ObjectBytes = 64 << 20
-	redactedBucket   = "<bucket>"
-	redactedSecret   = "<redacted>"
+	redactedBucket    = "<bucket>"
+	redactedSecret    = "<redacted>"
 	// defaultS3Region is the S3 SDK convention when no region is configured: most
 	// S3-compatible services ignore it, the ones that care are configured explicitly.
 	defaultS3Region = "us-east-1"
@@ -51,7 +45,8 @@ type S3Config struct {
 	Attempts   int
 }
 
-// S3Store is a Store on one S3-compatible bucket.
+// S3Store is the Writer of one S3-compatible bucket. It only uploads: the crawler reads
+// the bucket through the public data API (HTTPReader), so there is no Get, Head or List.
 type S3Store struct {
 	client  *s3.Client
 	bucket  string
@@ -110,7 +105,6 @@ func NewS3Store(cfg S3Config) (*S3Store, error) {
 		return nil, fmt.Errorf("%w: checksum mode must be %s or %s", errUsage, checksumWhenRequired, checksumWhenSupported)
 	}
 	if opts.HTTPClient == nil {
-		// Never decode transparently: Content-Encoding gzip objects are stored and compared as stored.
 		opts.HTTPClient = &http.Client{Transport: &http.Transport{DisableCompression: true, Proxy: http.ProxyFromEnvironment}}
 	}
 	return &S3Store{
@@ -130,74 +124,7 @@ func (s *S3Store) wrap(op, key string, err error) error {
 	return &s3Error{msg: fmt.Sprintf("s3 %s %s: %s", op, key, msg), err: err}
 }
 
-func isS3NotFound(err error) bool {
-	var re *awshttp.ResponseError
-	return errors.As(err, &re) && re.HTTPStatusCode() == http.StatusNotFound
-}
-
-// Head implements Store.
-func (s *S3Store) Head(ctx context.Context, key string) (ObjectInfo, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
-	defer cancel()
-	out, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
-	if err != nil {
-		if isS3NotFound(err) {
-			return ObjectInfo{}, fmt.Errorf("%s: %w", key, ErrNotExist)
-		}
-		return ObjectInfo{}, s.wrap("head", key, err)
-	}
-	info := ObjectInfo{Size: aws.ToInt64(out.ContentLength), Metadata: map[string]string{}}
-	for k, v := range out.Metadata {
-		info.Metadata[strings.ToLower(k)] = v
-	}
-	return info, nil
-}
-
-// Get implements Store.
-func (s *S3Store) Get(ctx context.Context, key string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
-	defer cancel()
-	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
-	if err != nil {
-		if isS3NotFound(err) {
-			return nil, fmt.Errorf("%s: %w", key, ErrNotExist)
-		}
-		return nil, s.wrap("get", key, err)
-	}
-	defer func() { _ = out.Body.Close() }()
-	data, err := io.ReadAll(io.LimitReader(out.Body, maxS3ObjectBytes+1))
-	if err != nil {
-		return nil, s.wrap("get", key, err)
-	}
-	if len(data) > maxS3ObjectBytes {
-		return nil, s.wrap("get", key, fmt.Errorf("%w: object exceeds %d bytes", ErrMalformed, maxS3ObjectBytes))
-	}
-	if out.ContentLength != nil && int64(len(data)) != *out.ContentLength {
-		return nil, s.wrap("get", key, fmt.Errorf("%w: short body: %d of %d bytes", ErrMalformed, len(data), *out.ContentLength))
-	}
-	return data, nil
-}
-
-// List implements Store with ListObjectsV2, following continuation tokens.
-func (s *S3Store) List(ctx context.Context, prefix string) ([]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
-	defer cancel()
-	var keys []string
-	pager := s3.NewListObjectsV2Paginator(s.client, &s3.ListObjectsV2Input{Bucket: aws.String(s.bucket), Prefix: aws.String(prefix)})
-	for pager.HasMorePages() {
-		page, err := pager.NextPage(ctx)
-		if err != nil {
-			return nil, s.wrap("list", prefix, err)
-		}
-		for _, o := range page.Contents {
-			keys = append(keys, aws.ToString(o.Key))
-		}
-	}
-	sort.Strings(keys)
-	return keys, nil
-}
-
-// Put implements Store. S3 PUT is atomic: readers see the old or the new object.
+// Put implements Writer. S3 PUT is atomic: readers see the old or the new object.
 func (s *S3Store) Put(ctx context.Context, key string, body []byte, opts PutOptions) error {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()

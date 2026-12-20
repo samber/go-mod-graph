@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,7 +21,24 @@ func TestKeyBuildersEscape(t *testing.T) {
 	assert.Equal(t, "v1/modules/github.com/labstack/echo/v4/@index.json", k)
 	k, err = rawKey("github.com/BurntSushi/toml", "v1.0.0", ".mod")
 	require.NoError(t, err)
-	assert.Equal(t, "github.com/!burnt!sushi/toml/@v/v1.0.0.mod", k)
+	assert.Equal(t, "v1/modules/github.com/!burnt!sushi/toml/@v/v1.0.0.mod", k)
+}
+
+func TestRawKeysShareTheGraphKeyDirectory(t *testing.T) {
+	graph, err := versionKey("github.com/gin-gonic/gin", "v1.12.0")
+	require.NoError(t, err)
+	assert.Equal(t, "v1/modules/github.com/gin-gonic/gin/@v/v1.12.0.json", graph)
+	for _, ext := range []string{rawModExt, rawInfoExt} {
+		raw, err := rawKey("github.com/gin-gonic/gin", "v1.12.0", ext)
+		require.NoError(t, err)
+		assert.Equal(t, path.Dir(graph), path.Dir(raw), ext)
+		assert.Equal(t, strings.TrimSuffix(graph, ".json")+ext, raw, ext)
+	}
+}
+
+func TestRawPutOptionsContentTypes(t *testing.T) {
+	assert.Equal(t, PutOptions{ContentType: "text/plain; charset=utf-8"}, rawPutOptions(rawModExt))
+	assert.Equal(t, PutOptions{ContentType: "application/json"}, rawPutOptions(rawInfoExt))
 }
 
 func TestRawKeyInvalidPathIsPermanent(t *testing.T) {
