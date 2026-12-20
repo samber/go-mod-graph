@@ -224,7 +224,7 @@ Every server-rendered response carries `Cache-Tag: <comma-separated tags>`. Clou
 
 - A 404 must never stick for a year: the crawler may read a file just before it writes it.
 - Cloudflare cache rule, no purge. The weekly job waits 5 minutes after the crawl before calling reload, so every edge copy of a global file has expired and the server reads the new data.
-- Rate limiting rule (Free plan, 1 rule): per IP on `api.` host, e.g. 300 req / 10 s ⇒ block 60 s.
+- Rate limiting rule (Free plan, 1 rule): `/proxy` only. Never on the data API host: the crawler reads it from one CI IP, thousands of requests per run.
 - `robots.txt` on `api.`: `Disallow: /`. Plus `X-Robots-Tag: noindex` response header rule.
 
 ### Overload shedding
@@ -241,7 +241,8 @@ Every server-rendered response carries `Cache-Tag: <comma-separated tags>`. Clou
 - Cache rule, `api.` host: `/@v/*` (`.json`, `.mod`, `.info`) status 200 edge TTL 1 year, status 404 at most 60 s; other files 5 minutes. Ignore origin cache headers.
 - API token scoped Zone > Cache Purge (`CF_API_TOKEN`), plus `CF_ZONE_ID`, as CI secrets.
 - WAF custom rules: block `/metrics` (scraped inside Clever Cloud, never through the CDN); block `/internal/*` unless the method is `POST` (the weekly reload goes through the CDN, the server checks its bearer token); block every `api.` path outside `/v1/` (otherwise the host would serve any public bucket of the storage provider).
-- Rate limiting rule on `/proxy` and `api.`: one rule on the Free plan, 100 requests per 10 s per IP, block 10 s.
+- Rate limiting rule on `/proxy` only: one rule on the Free plan, 100 requests per 10 s per IP, block 10 s. The data API host stays unlimited (the crawler reads it from one IP).
+- WAF rules on the data API host test `raw.http.request.uri.path`: URL rewrites run before the WAF, so `http.request.uri.path` is already the bucket path (`/file/<bucket>/v1/...`).
 - Tiered Cache (Smart), Always Use HTTPS, Crawler Hints on.
 - Purge only by tag or hostname. Never "Purge Everything".
 
