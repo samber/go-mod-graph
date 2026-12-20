@@ -7,7 +7,7 @@
 <meta name="description" content="github.com/samber/lo has 6 dependencies (2 direct), github.com/Azure/example-sdk has 1 dependency (1 direct). They share 1 module.">
 <link rel="canonical" href="https://go-mod-graph.samber.dev/compare/lo-vs-example-sdk/">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
-<link rel="stylesheet" href="/assets/site-chrome.4efe1e95.css">
+<link rel="stylesheet" href="/assets/site-chrome.c47e000a.css">
 <link rel="stylesheet" href="/assets/site.15f487d3.css">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Go Module Dependency Graph">
@@ -80,6 +80,6 @@
 <p>© Samuel Berthe. Open source under the MIT license.</p>
 </div>
 </footer>
-<script src="/assets/theme.521c4668.js" defer></script>
+<script src="/assets/theme.1ee08ae0.js" defer></script>
 </body>
 </html>

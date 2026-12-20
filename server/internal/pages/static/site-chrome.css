@@ -1,7 +1,7 @@
 /* Design tokens, navbar and footer shared by the SPA (app/index.html) and every server-rendered page.
    Keep the markup of both in sync: a Go test compares them. One accent, one cool neutral family (slate),
-   one radius scale, light and dark themes. Dark applies with the .dark class (set by the theme toggle)
-   or, without a stored choice, with prefers-color-scheme. */
+   one radius scale, light and dark themes. Dark is the default, also without JS; light applies only with
+   the .light class, set by the theme toggle when the visitor chose it. */
 :root{--page-w:72rem;--page-pad:1.5rem;--nav-h:60px;--r-1:6px;--r-2:8px;--r-3:12px;
 --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Oxygen,Ubuntu,Cantarell,sans-serif;
 --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
@@ -10,8 +10,8 @@
 --accent:#2b5cb0;--accent-hover:#214a90;--accent-soft:#e8eef8;--accent-border:#c3d3ee;--on-accent:#f8fafc;
 --danger:#b42318;--danger-bg:#fdf1ef;--danger-border:#f3c9c4;--ok:#1a7f4b;--ok-bg:#e8f5ee;
 color-scheme:light}
-@media(prefers-color-scheme:dark){:root:not(.light){--bg:#0f172a;--surface:#151f33;--surface-2:#1c283f;--border:#27344c;--border-strong:#35445f;--text:#e2e8f0;--text-2:#cbd5e1;--text-3:#94a3b8;--accent:#7ea8e8;--accent-hover:#a2c1f0;--accent-soft:#16233d;--accent-border:#2a4572;--on-accent:#0f172a;--danger:#f4a29a;--danger-bg:#2a1517;--danger-border:#5a2a2d;--ok:#6fcf97;--ok-bg:#12261c;color-scheme:dark}
-:root:not(.light) .theme-toggle .i-moon{display:none}:root:not(.light) .theme-toggle .i-sun{display:block}}
+:root:not(.light){--bg:#0f172a;--surface:#151f33;--surface-2:#1c283f;--border:#27344c;--border-strong:#35445f;--text:#e2e8f0;--text-2:#cbd5e1;--text-3:#94a3b8;--accent:#7ea8e8;--accent-hover:#a2c1f0;--accent-soft:#16233d;--accent-border:#2a4572;--on-accent:#0f172a;--danger:#f4a29a;--danger-bg:#2a1517;--danger-border:#5a2a2d;--ok:#6fcf97;--ok-bg:#12261c;color-scheme:dark}
+:root:not(.light) .theme-toggle .i-moon{display:none}:root:not(.light) .theme-toggle .i-sun{display:block}
 :root.dark{--bg:#0f172a;--surface:#151f33;--surface-2:#1c283f;--border:#27344c;--border-strong:#35445f;--text:#e2e8f0;--text-2:#cbd5e1;--text-3:#94a3b8;--accent:#7ea8e8;--accent-hover:#a2c1f0;--accent-soft:#16233d;--accent-border:#2a4572;--on-accent:#0f172a;--danger:#f4a29a;--danger-bg:#2a1517;--danger-border:#5a2a2d;--ok:#6fcf97;--ok-bg:#12261c;color-scheme:dark}
 :root.dark .theme-toggle .i-moon{display:none}:root.dark .theme-toggle .i-sun{display:block}
 
