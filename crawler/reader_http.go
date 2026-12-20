@@ -11,7 +11,7 @@ import (
 
 const (
 	// Public data API, the same default as the server's DATA_BASE_URL.
-	defaultAPIURL = "https://api.go-mod-graph.samber.dev/v1/"
+	defaultAPIURL = "https://go-mod-graph-api.samber.dev/v1/"
 	// The catalog and the sitemaps are read whole; a few MB each, tens of MB for a very large catalog.
 	maxReadBytes = 64 << 20
 	// The CDN answers a cached object in milliseconds; 30s tolerates reading a large catalog from the origin.

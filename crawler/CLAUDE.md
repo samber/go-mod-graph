@@ -32,7 +32,7 @@
 - `S3_REGION`: optional, default `us-east-1` (SDK convention).
 - `S3_FORCE_PATH_STYLE`: optional bool, default false. Set it for services without virtual-host addressing.
 - `S3_CHECKSUM_MODE`: `when_required` (default) or `when_supported`. Many S3-compatible services reject the CRC trailer checksums newer SDKs send by default.
-- `CRAWLER_API_URL` / `-api-url`: optional, base URL of the public data API where S3 crawls read. Default `https://api.go-mod-graph.samber.dev/v1/` (production). https only, http for localhost. Reads: 30 s timeout, 3 attempts, 404 = absent, gzip-aware. Ignored in local mode.
+- `CRAWLER_API_URL` / `-api-url`: optional, base URL of the public data API where S3 crawls read. Default `https://go-mod-graph-api.samber.dev/v1/` (production). https only, http for localhost. Reads: 30 s timeout, 3 attempts, 404 = absent, gzip-aware. Ignored in local mode.
 - The four first variables set (`S3_ENDPOINT`, both credentials, `S3_BUCKET`): S3. None: local. Partial: error listing variable names only.
 
 ## Cache refresh

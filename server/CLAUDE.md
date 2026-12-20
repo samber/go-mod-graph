@@ -20,7 +20,7 @@
 - `PORT` (default `8080`).
 - `TRUSTED_ORIGINS`: comma list, validated as origins. Only the FIRST entry is used: it is the static `Access-Control-Allow-Origin` of every `/proxy` response. Default `https://go-mod-graph.samber.dev,http://localhost:5173`. Local dev: `TRUSTED_ORIGINS=http://localhost:5173`. Replaces `ALLOWED_ORIGINS`.
 - `METRICS_USER`, `METRICS_PASSWORD`: `/metrics` basic auth.
-- `DATA_BASE_URL`: data API root, default `https://api.go-mod-graph.samber.dev/v1/`. https only (http allowed for localhost).
+- `DATA_BASE_URL`: data API root, default `https://go-mod-graph-api.samber.dev/v1/`. https only (http allowed for localhost).
 - `DATA_DIR`: dev only. Read a crawler `-out` directory (contains `v1/`) instead of the API.
 - `RELOAD_TOKEN`: enables `POST /internal/reload` with `Authorization: Bearer <token>` (constant-time check). Reloads advisories, retractions, catalog, compare pairs, feed; clears the LRUs. A failed reload keeps the old data.
 - `SSR_MAX_INFLIGHT`: SSR concurrency limit, integer > 0, default `64`. Invalid value: startup error. See "Cache tags and shedding".

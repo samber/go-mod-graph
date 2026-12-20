@@ -89,7 +89,7 @@ type HTTPSource struct {
 	obs    FetchObserver
 }
 
-// NewHTTPSource returns a source rooted at base (e.g. https://api.go-mod-graph.samber.dev/v1/).
+// NewHTTPSource returns a source rooted at base (e.g. https://go-mod-graph-api.samber.dev/v1/).
 // client may be nil. The default transport sends Accept-Encoding: gzip and transparently
 // decompresses Content-Encoding: gzip objects. obs may be nil.
 func NewHTTPSource(base string, client *http.Client, obs FetchObserver) *HTTPSource {

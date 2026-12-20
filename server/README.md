@@ -22,7 +22,7 @@ Upstreams must be `https` and resolve to public addresses.
 | `PORT` | `8080` | Listen port |
 | `TRUSTED_ORIGINS` | `https://go-mod-graph.samber.dev,http://localhost:5173` | Comma list; the FIRST entry is the static `Access-Control-Allow-Origin` of every `/proxy` response (never echoed) |
 | `METRICS_USER`, `METRICS_PASSWORD` | unset | `/metrics` basic auth. Unset: route disabled |
-| `DATA_BASE_URL` | `https://api.go-mod-graph.samber.dev/v1/` | Data API root (https, or http on localhost) |
+| `DATA_BASE_URL` | `https://go-mod-graph-api.samber.dev/v1/` | Data API root (https, or http on localhost) |
 | `DATA_DIR` | unset | Development only: read a crawler `-out` directory (with `v1/`) instead of the API |
 | `RELOAD_TOKEN` | unset | Enables `POST /internal/reload`, called with `Authorization: Bearer <token>`. Unset: route disabled |
 
