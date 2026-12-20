@@ -27,7 +27,7 @@ Cloudflare (Free plan: cache, Tiered Cache, rules, purge by tag)
    │                                 └─ /m/ … SSR    indexable pages
    │                                      │ data reads: HTTPS via Cloudflare only
    │                                      ▼
-   └── api.go-mod-graph.samber.dev ──► public bucket `<bucket>` (/v1/…)
+   └── go-mod-graph-api.samber.dev ──► public bucket `<bucket>` (/v1/…)
 
 Weekly GitHub Action: crawler ──► writes to S3-compatible object storage directly (`<bucket>`, PutObject only)
                               ◄── reads through `api.` (CDN), never through the storage API
@@ -63,7 +63,7 @@ Weekly GitHub Action: crawler ──► writes to S3-compatible object storage d
 - Module path in URL = exact Go module path (case-sensitive), not escaped.
 - All HTML complete server-side. No content loaded by client JS (SPA at `/` excepted).
 
-### `api.go-mod-graph.samber.dev` (public data, never indexed)
+### `go-mod-graph-api.samber.dev` (public data, never indexed)
 
 | URL                                              | Content                                                                                  | Changes when                |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------- | --------------------------- |
@@ -150,7 +150,7 @@ SPA renders ReactFlow canvas from client-side fetches: search engines see empty 
   - advisories + retractions + seeds/compare index: < 30 MB.
   - LRU of per-version JSON: 100 MB.
   - LRU of module `index.json`: 50 MB.
-- Data fetch: HTTP GET `https://api.go-mod-graph.samber.dev/v1/...` only (Cloudflare cache first; the bucket only on miss). No storage SDK, no storage credentials in app. Timeout 5 s, 1 retry. Data missing ⇒ 404 page. Fetch error ⇒ 503 + `Retry-After` (never cache errors).
+- Data fetch: HTTP GET `https://go-mod-graph-api.samber.dev/v1/...` only (Cloudflare cache first; the bucket only on miss). No storage SDK, no storage credentials in app. Timeout 5 s, 1 retry. Data missing ⇒ 404 page. Fetch error ⇒ 503 + `Retry-After` (never cache errors).
 - Sitemaps / feed.xml: streamed from `/v1/sitemaps/` (no 10M-entry index in RAM).
 - Measured: 0.49 ms render on 1 Apple M3 core ⇒ ~700–1,000 pages/s per cheap vCPU. Expected origin load (cache misses, mostly Googlebot): 5–50 req/s.
 - Deterministic output (no timestamps except data dates), so ETags stay stable.
@@ -235,7 +235,7 @@ Every server-rendered response carries `Cache-Tag: <comma-separated tags>`. Clou
 
 ### Cloudflare checklist
 
-- DNS: `go-mod-graph` CNAME to the Clever Cloud app domain, `api.go-mod-graph` CNAME to the bucket's public host. Both proxied. SSL Full (strict); if the `api.` host answers 526, a Configuration Rule sets SSL Full for that host only.
+- DNS: `go-mod-graph` CNAME to the Clever Cloud app domain, `go-mod-graph-api` CNAME (a first-level subdomain: the free Universal SSL certificate covers `*.samber.dev` only, not `*.go-mod-graph.samber.dev`) to the bucket's public host. Both proxied. SSL Full (strict); if the `api.` host answers 526, a Configuration Rule sets SSL Full for that host only.
 - URL rewrite, `api.` host: `/v1/...` to the bucket's public path (`/file/<bucket>/v1/...` or the provider's equivalent).
 - Cache rule, main host: eligible for cache except `/internal/*`, `/health`, `/metrics`; edge TTL "use cache-control header if present, bypass if not"; browser TTL respects origin. The server's `s-maxage` per route already encodes the TTLs (assets 1 year, versions 7 days, lists 1 hour, the rest 30 days).
 - Cache rule, `api.` host: `/@v/*` (`.json`, `.mod`, `.info`) status 200 edge TTL 1 year, status 404 at most 60 s; other files 5 minutes. Ignore origin cache headers.

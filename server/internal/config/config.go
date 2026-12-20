@@ -19,7 +19,7 @@ const (
 
 	// DefaultDataBaseURL is the public data API (Cloudflare in front of object storage). The server
 	// reads it over HTTPS only and holds no storage credentials.
-	DefaultDataBaseURL = "https://api.go-mod-graph.samber.dev/v1/"
+	DefaultDataBaseURL = "https://go-mod-graph-api.samber.dev/v1/"
 
 	// DefaultSSRMaxInflight caps concurrent SSR requests. A render takes under 1 ms plus a cached
 	// data read, so 64 absorbs crawler bursts on the single small instance while bounding memory.

@@ -31,7 +31,7 @@ on:
           - "version: every version page"
           - "badge: README badges"
           - "module: one module, set the module input below"
-          - "api: data API host (api.go-mod-graph.samber.dev), rarely needed: mutable files already expire after 5 min"
+          - "api: data API host (go-mod-graph-api.samber.dev), rarely needed: mutable files already expire after 5 min"
       module:
         description: Module path, required when scope is module (for example github.com/samber/lo)
         type: string
@@ -48,7 +48,7 @@ concurrency:
 env:
   # Overridable with repository variables.
   SITE_URL: ${{ vars.SITE_URL || 'https://go-mod-graph.samber.dev' }}
-  API_URL: ${{ vars.API_URL || 'https://api.go-mod-graph.samber.dev' }}
+  API_URL: ${{ vars.API_URL || 'https://go-mod-graph-api.samber.dev' }}
 
 jobs:
   deploy:
