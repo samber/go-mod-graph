@@ -12,8 +12,8 @@ export function useDarkMode() {
     if (stored !== null) {
       return stored === 'true';
     }
-    // Default to system preference
-    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+    // Dark is the site default, whatever the system theme.
+    return true;
   });
 
   useEffect(() => {
