@@ -103,7 +103,7 @@ go-mod-graph/
 - **`src/components/Header.tsx`** - Header component:
   - Logo and title as clickable link (resets to home)
   - Navbar and footer markup comes from the Go server (`chrome.gohtml`, injected at the `<!--chrome:nav-->` and `<!--chrome:footer-->` markers of `index.html`): brand, links Interactive/Top/Recent, GitHub, theme toggle (bound by `useDarkMode`). Absent under `npm run dev` alone.
-  - Settings toggle button (portalled into `#nav-actions`)
+  - Settings gear is static navbar markup (`#settings-link`, `/?settings=1`); `SettingsLink` binds its click to the settings panel, and `?settings=1` opens the panel on load
 
 - **`src/components/SearchForm.tsx`** - Search form component:
   - Input with search icon

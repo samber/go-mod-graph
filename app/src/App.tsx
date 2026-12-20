@@ -9,7 +9,7 @@ import type { EdgeMarker } from 'reactflow';
 import 'reactflow/dist/style.css';
 import { STORAGE_KEYS } from './services/types';
 import {
-  NavActions,
+  SettingsLink,
   SettingsPanel,
   SearchForm,
   CustomNode,
@@ -22,7 +22,7 @@ import { useModuleGraph } from './hooks';
 import { useModuleInput } from './hooks/useModuleInput';
 import { useDarkMode } from './hooks/useDarkMode';
 import { indexablePagePath } from './services/indexablePage';
-import { setHasGraph } from './services/chrome';
+import { setHasGraph, wantsSettings } from './services/chrome';
 import { usePostHog } from '@posthog/react';
 import './App.css';
 
@@ -42,7 +42,7 @@ function App() {
   const [includeWeights, setIncludeWeights] = useState(() => {
     return localStorage.getItem(STORAGE_KEYS.INCLUDE_WEIGHTS) === 'true';
   });
-  const [showSettings, setShowSettings] = useState(false);
+  const [showSettings, setShowSettings] = useState(() => wantsSettings(window.location.search));
 
   // Module input hook
   const { moduleInput, setModuleInput, parseModuleInput } = useModuleInput();
@@ -199,8 +199,8 @@ function App() {
 
   return (
     <div className="app">
-      {/* The theme toggle is static navbar markup bound by useDarkMode; settings portal into #nav-actions */}
-      <NavActions
+      {/* The theme toggle and settings link are static navbar markup: useDarkMode and SettingsLink bind them */}
+      <SettingsLink
         onSettingsToggle={() => {
           if (!showSettings) posthog?.capture('settings_opened');
           setShowSettings(!showSettings);

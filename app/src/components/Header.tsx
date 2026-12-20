@@ -1,21 +1,25 @@
-// SPA-only controls of the navbar. The navbar itself (links, GitHub, theme toggle) is static markup
-// in index.html; the settings button is portalled into its #nav-actions slot.
+// The navbar is static markup injected by the server. Its settings link goes to "/?settings=1" on
+// server-rendered pages; in the SPA, this component turns a click into a toggle of the settings panel.
 
-import { createPortal } from 'react-dom';
-import { Settings } from 'lucide-react';
-import { findNavActions } from '../services/chrome';
+import { useEffect } from 'react';
+import { findSettingsLink } from '../services/chrome';
 
-type NavActionsProps = {
+type SettingsLinkProps = {
   onSettingsToggle: () => void;
 };
 
-export const NavActions = ({ onSettingsToggle }: NavActionsProps) => {
-  const slot = findNavActions(document);
-  if (!slot) return null;
-  return createPortal(
-    <button onClick={onSettingsToggle} title="Settings" aria-label="Settings" type="button">
-      <Settings size={20} />
-    </button>,
-    slot,
-  );
+export const SettingsLink = ({ onSettingsToggle }: SettingsLinkProps) => {
+  useEffect(() => {
+    const link = findSettingsLink(document);
+    if (!link) return;
+    const onClick = (event: MouseEvent) => {
+      // Let modified clicks open the link in a new tab, like any link.
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+      event.preventDefault();
+      onSettingsToggle();
+    };
+    link.addEventListener('click', onClick);
+    return () => link.removeEventListener('click', onClick);
+  }, [onSettingsToggle]);
+  return null;
 };

@@ -15,6 +15,9 @@ color-scheme:light}
 :root.dark{--bg:#0f172a;--surface:#18233a;--surface-2:#223250;--chrome:#070c18;--border:#2a3a56;--border-strong:#3b4d6d;--text:#e2e8f0;--text-2:#cbd5e1;--text-3:#94a3b8;--accent:#7ea8e8;--accent-hover:#a2c1f0;--accent-soft:#16233d;--accent-border:#2a4572;--on-accent:#0f172a;--danger:#f4a29a;--danger-bg:#2a1517;--danger-border:#5a2a2d;--ok:#6fcf97;--ok-bg:#12261c;color-scheme:dark}
 :root.dark .theme-toggle .i-moon{display:none}:root.dark .theme-toggle .i-sun{display:block}
 
+/* Same text rendering on the SPA and the server-rendered pages: without it the SPA looked thinner. */
+body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+
 .site-nav-bar{background:var(--chrome);color:var(--text);border-bottom:1px solid var(--border);font-family:var(--sans);line-height:1.4;position:relative;z-index:200}
 .site-nav-inner{box-sizing:border-box;max-width:var(--page-w);height:var(--nav-h);margin:0 auto;padding:0 var(--page-pad);display:flex;align-items:center;gap:.5rem}
 .site-brand{display:flex;align-items:center;gap:.6rem;flex:0 0 auto;color:var(--text);font-weight:650;font-size:1rem;letter-spacing:-.01em;text-decoration:none;white-space:nowrap}
@@ -23,9 +26,8 @@ color-scheme:light}
 .site-links{display:flex;gap:.25rem;margin-left:1rem;min-width:0}
 .site-links a,.site-actions a,.site-actions button{display:flex;align-items:center;justify-content:center;padding:.4rem .75rem;border:0;border-radius:var(--r-2);background:none;color:var(--text-2);font:inherit;font-size:.9375rem;text-decoration:none;cursor:pointer;transition:background-color .12s,color .12s}
 .site-links a:hover,.site-actions a:hover,.site-actions button:hover{background:var(--surface-2);color:var(--text)}
-.site-links a[aria-current=page]{background:var(--accent-soft);color:var(--accent);font-weight:600}
-.site-actions,#nav-actions{display:flex;align-items:center;gap:.25rem}
-.site-actions{margin-left:auto}
+.site-links a[aria-current=page]{background:var(--accent-soft);color:var(--accent)}
+.site-actions{display:flex;align-items:center;gap:.25rem;margin-left:auto}
 .site-actions a,.site-actions button{padding:.4rem}
 .site-nav-bar :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 /* The toggle needs JS: hidden (but laid out) until a script marks the page with .js. */

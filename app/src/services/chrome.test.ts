@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findNavActions, findThemeToggle, HAS_GRAPH_CLASS, JS_CLASS, NAV_ACTIONS_ID, setHasGraph, THEME_TOGGLE_ID } from './chrome';
+import { findSettingsLink, findThemeToggle, HAS_GRAPH_CLASS, JS_CLASS, SETTINGS_LINK_ID, setHasGraph, THEME_TOGGLE_ID, wantsSettings } from './chrome';
 
 const fakeBody = () => {
   const classes = new Set<string>();
@@ -27,11 +27,19 @@ describe('site chrome hooks', () => {
     expect(body.classes.has(HAS_GRAPH_CLASS)).toBe(false);
   });
 
-  it('looks the navbar slot up by its id', () => {
-    const slot = {} as HTMLElement;
-    const doc = { getElementById: (id: string) => (id === NAV_ACTIONS_ID ? slot : null) };
-    expect(findNavActions(doc)).toBe(slot);
-    expect(findNavActions({ getElementById: () => null })).toBeNull();
+  it('looks the settings link up by its id', () => {
+    const link = {} as HTMLElement;
+    expect(findSettingsLink({ getElementById: (id: string) => (id === SETTINGS_LINK_ID ? link : null) })).toBe(link);
+    expect(findSettingsLink({ getElementById: () => null })).toBeNull();
+  });
+
+  it('opens settings only for ?settings=1', () => {
+    expect(wantsSettings('?settings=1')).toBe(true);
+    expect(wantsSettings('?mod=github.com/samber/lo&settings=1')).toBe(true);
+    expect(wantsSettings('?settings=0')).toBe(false);
+    expect(wantsSettings('?settings=')).toBe(false);
+    expect(wantsSettings('?mod=github.com/samber/lo')).toBe(false);
+    expect(wantsSettings('')).toBe(false);
   });
 
   it('looks the theme toggle up by its id', () => {
@@ -41,7 +49,7 @@ describe('site chrome hooks', () => {
   });
 
   it('uses the ids the static markup declares', () => {
-    expect(NAV_ACTIONS_ID).toBe('nav-actions');
+    expect(SETTINGS_LINK_ID).toBe('settings-link');
     expect(HAS_GRAPH_CLASS).toBe('has-graph');
     expect(THEME_TOGGLE_ID).toBe('theme-toggle');
     expect(JS_CLASS).toBe('js');
