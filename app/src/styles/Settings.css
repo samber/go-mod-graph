@@ -1,7 +1,7 @@
 /* Settings Panel component styles */
 
 .settings {
-  background-color: var(--color-bg-secondary);
+  background-color: var(--color-bg-tertiary);
   border-bottom: 1px solid var(--color-border);
   padding: var(--spacing-md) var(--spacing-xl);
   animation: slideDown 0.3s ease-out;

@@ -4,7 +4,7 @@
   padding: var(--spacing-md) var(--spacing-lg);
   box-shadow: var(--shadow-md);
   border-radius: var(--radius-md);
-  background-color: var(--color-bg);
+  background-color: var(--color-bg-secondary);
   border: 2px solid var(--color-text-secondary);
   cursor: pointer;
   min-width: 240px;

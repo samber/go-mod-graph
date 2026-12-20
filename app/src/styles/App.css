@@ -126,14 +126,14 @@
 }
 
 .react-flow__controls-button {
-  background-color: var(--color-bg);
+  background-color: var(--color-bg-secondary);
   border-bottom: 1px solid var(--color-border-light);
   fill: var(--color-text-secondary);
   transition: all var(--transition-fast);
 }
 
 .react-flow__controls-button:hover {
-  background-color: var(--color-bg-secondary);
+  background-color: var(--color-bg-tertiary);
   fill: var(--color-accent);
 }
 
