@@ -41,7 +41,7 @@ jobs:
         run: cd server && go test -race -count=1 ./...
 
       - name: Lint
-        uses: golangci/golangci-lint-action@v10
+        uses: golangci/golangci-lint-action@v10.0.0
         with:
           version: ${{ env.GOLANGCI_LINT_VERSION }}
           working-directory: server
@@ -70,7 +70,7 @@ jobs:
         run: cd crawler && go test -race -count=1 ./...
 
       - name: Lint
-        uses: golangci/golangci-lint-action@v10
+        uses: golangci/golangci-lint-action@v10.0.0
         with:
           version: ${{ env.GOLANGCI_LINT_VERSION }}
           working-directory: crawler
