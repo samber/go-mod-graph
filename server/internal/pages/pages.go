@@ -31,6 +31,13 @@ import (
 const (
 	// SiteName brands titles, the Atom feed and Open Graph tags.
 	SiteName = "Go Module Dependency Graph"
+	// BingVerification proves site ownership to Bing Webmaster Tools; it must equal the token in app/index.html.
+	BingVerification = "4576E3F85783A82149A0DB35A150F7EB"
+	// SectionInteractive is the navbar section of the SPA page.
+	SectionInteractive = "interactive"
+	// Markers of app/index.html that ChromeSlots fills.
+	NavMarker    = "<!--chrome:nav-->"
+	FooterMarker = "<!--chrome:footer-->"
 	// DefaultSiteURL is the public origin used for canonical URLs, sitemaps and feeds.
 	DefaultSiteURL = "https://go-mod-graph.samber.dev"
 
@@ -230,6 +237,20 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	}
 }
 
+// ChromeSlots renders the navbar and footer shared with the SPA shell, keyed by their marker in app/index.html.
+// The navbar marks "Interactive" as the current page: the SPA owns "/".
+func (h *Handlers) ChromeSlots() (map[string]string, error) {
+	t := h.templates["notfound"]
+	var nav, foot bytes.Buffer
+	if err := t.ExecuteTemplate(&nav, "chrome-nav", SectionInteractive); err != nil {
+		return nil, fmt.Errorf("render navbar: %w", err)
+	}
+	if err := t.ExecuteTemplate(&foot, "chrome-footer", nil); err != nil {
+		return nil, fmt.Errorf("render footer: %w", err)
+	}
+	return map[string]string{NavMarker: nav.String(), FooterMarker: foot.String()}, nil
+}
+
 // NotFoundHandler serves the HTML 404 page; the SPA handler uses it for unknown paths.
 func (h *Handlers) NotFoundHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -407,10 +428,12 @@ type head struct {
 	Section  string
 	SiteName string
 	OGImage  string
+	// BingVerification is the Bing Webmaster Tools ownership token, also present in the SPA shell.
+	BingVerification string
 }
 
 func (h *Handlers) head(title, description, canonicalPath string, noindex bool) head {
-	hd := head{Title: title, Description: description, NoIndex: noindex, CSS: h.cssPath, ChromeCSS: h.chromePath, JS: h.jsPath, SiteName: SiteName, OGImage: h.siteURL + "/overview.png"}
+	hd := head{Title: title, Description: description, NoIndex: noindex, CSS: h.cssPath, ChromeCSS: h.chromePath, JS: h.jsPath, SiteName: SiteName, OGImage: h.siteURL + "/overview.png", BingVerification: BingVerification}
 	if canonicalPath != "" {
 		hd.Canonical = h.absolute(canonicalPath)
 	}

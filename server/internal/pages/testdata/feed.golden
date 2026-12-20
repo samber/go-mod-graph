@@ -6,6 +6,7 @@
 <title>Recent Go module releases and their dependencies | Go Module Dependency Graph</title>
 <meta name="description" content="Latest Go module releases with their dependency counts. Browse by ISO week or subscribe to the Atom feed.">
 <link rel="canonical" href="https://go-mod-graph.samber.dev/feed/">
+<meta name="msvalidate.01" content="4576E3F85783A82149A0DB35A150F7EB">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
 <link rel="stylesheet" href="/assets/site-chrome.c6b75425.css">
 <link rel="stylesheet" href="/assets/site.15f487d3.css">

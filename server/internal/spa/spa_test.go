@@ -125,3 +125,34 @@ func TestEmbeddedDistIsReadable(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, h)
 }
+
+func TestFillReplacesMarkersAndRefreshesETag(t *testing.T) {
+	fsys := fstest.MapFS{"index.html": {Data: []byte(`<body><!--chrome:nav--><div id="root"></div><!--chrome:footer--></body>`)}}
+	h, err := New(fsys)
+	require.NoError(t, err)
+	before := serve(t, h, http.MethodGet, "/", nil).Header().Get("ETag")
+
+	require.NoError(t, h.Fill(map[string]string{"<!--chrome:nav-->": "<header>nav</header>", "<!--chrome:footer-->": "<footer>foot</footer>"}))
+
+	rec := serve(t, h, http.MethodGet, "/", nil)
+	assert.Equal(t, `<body><header>nav</header><div id="root"></div><footer>foot</footer></body>`, rec.Body.String())
+	assert.NotEqual(t, before, rec.Header().Get("ETag"), "the ETag follows the filled body")
+	assert.Equal(t, IndexCacheControl, rec.Header().Get("Cache-Control"))
+}
+
+func TestFillRejectsMissingOrRepeatedMarker(t *testing.T) {
+	for name, page := range map[string]string{"missing": `<div id="root"></div>`, "repeated": `<!--chrome:nav--><!--chrome:nav-->`} {
+		t.Run(name, func(t *testing.T) {
+			h, err := New(fstest.MapFS{"index.html": {Data: []byte(page)}})
+			require.NoError(t, err)
+			require.Error(t, h.Fill(map[string]string{"<!--chrome:nav-->": "x"}))
+			assert.Equal(t, page, serve(t, h, http.MethodGet, "/", nil).Body.String(), "a failed fill leaves the shell untouched")
+		})
+	}
+}
+
+func TestFillWithoutIndexIsANoop(t *testing.T) {
+	h, err := New(fstest.MapFS{".gitkeep": {}})
+	require.NoError(t, err)
+	require.NoError(t, h.Fill(map[string]string{"<!--chrome:nav-->": "x"}))
+}

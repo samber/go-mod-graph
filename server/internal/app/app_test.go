@@ -30,7 +30,7 @@ const (
 
 func testDist() fstest.MapFS {
 	return fstest.MapFS{
-		"index.html":           {Data: []byte(`<!doctype html><div id="root"></div>`)},
+		"index.html":           {Data: []byte(`<!doctype html><!--chrome:nav--><div id="root"></div><!--chrome:footer-->`)},
 		"assets/app-abc123.js": {Data: []byte(`console.log(1)`)},
 	}
 }

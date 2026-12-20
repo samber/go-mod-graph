@@ -760,17 +760,35 @@ func chromeBlock(t *testing.T, doc, open, closeTag string) string {
 	return strings.TrimSpace(regexp.MustCompile(`\s+`).ReplaceAllString(block, " "))
 }
 
-// The SPA shell and the server-rendered pages must show the same navbar and footer.
-func TestNavbarAndFooterMatchTheStaticSPAMarkup(t *testing.T) {
+// The SPA shell holds markers, not a copy of the chrome: the server injects the SSR markup.
+func TestSPAShellHasChromeMarkersOnly(t *testing.T) {
 	shell, err := os.ReadFile(filepath.Join("..", "..", "..", "app", "index.html"))
 	require.NoError(t, err)
-	page := newEnv(t, "").get(hubLo).Body.String()
-	for _, c := range []struct{ name, open, closeTag string }{
-		{"navbar", `<header class="site-nav-bar">`, `</header>`},
-		{"footer", `<footer class="site-footer">`, `</footer>`},
-	} {
-		require.Equal(t, chromeBlock(t, string(shell), c.open, c.closeTag), chromeBlock(t, page, c.open, c.closeTag), c.name)
+	for _, marker := range []string{pages.NavMarker, pages.FooterMarker} {
+		require.Equal(t, 1, strings.Count(string(shell), marker), marker)
 	}
+	require.NotContains(t, string(shell), `site-nav-bar`, "no hand-written navbar copy")
+	require.NotContains(t, string(shell), `site-footer`, "no hand-written footer copy")
+	require.Contains(t, string(shell), `content="`+pages.BingVerification+`"`, "Bing token equals the one SSR pages send")
+}
+
+// The filled SPA shell shows the same navbar and footer as the server-rendered pages.
+func TestChromeSlotsMatchSSRPages(t *testing.T) {
+	e := newEnv(t, "")
+	slots, err := e.pages.ChromeSlots()
+	require.NoError(t, err)
+	page := e.get(hubLo).Body.String()
+	for marker, c := range map[string]struct{ open, closeTag string }{
+		pages.NavMarker:    {`<header class="site-nav-bar">`, `</header>`},
+		pages.FooterMarker: {`<footer class="site-footer">`, `</footer>`},
+	} {
+		require.Equal(t, chromeBlock(t, slots[marker], c.open, c.closeTag), chromeBlock(t, page, c.open, c.closeTag), marker)
+	}
+	require.Contains(t, slots[pages.NavMarker], `<a href="/" aria-current="page">Interactive</a>`, "the SPA page is the Interactive section")
+}
+
+func TestSSRPagesCarryTheBingVerification(t *testing.T) {
+	require.Contains(t, newEnv(t, "").get(hubLo).Body.String(), `<meta name="msvalidate.01" content="`+pages.BingVerification+`">`)
 }
 
 func TestNavbarContent(t *testing.T) {

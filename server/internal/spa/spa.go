@@ -16,6 +16,7 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"path"
@@ -50,13 +51,15 @@ type Handler struct {
 	files fs.FS
 	// etags maps a clean file path to its strong ETag, computed once: files are immutable per binary.
 	etags map[string]string
+	// rewritten holds files whose bytes differ from the bundle (index.html after Fill).
+	rewritten map[string][]byte
 	// NotFound renders unknown paths. Nil selects the plain-text http.NotFound.
 	NotFound http.Handler
 }
 
 // New indexes fsys and returns a Handler.
 func New(fsys fs.FS) (*Handler, error) {
-	h := &Handler{files: fsys, etags: map[string]string{}}
+	h := &Handler{files: fsys, etags: map[string]string{}, rewritten: map[string][]byte{}}
 	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -76,6 +79,30 @@ func New(fsys fs.FS) (*Handler, error) {
 		return nil, err
 	}
 	return h, nil
+}
+
+// Fill replaces each marker of index.html with its markup and refreshes the ETag.
+// Every marker must occur exactly once: a missing or repeated marker means the shell and the
+// server disagree on the chrome, which would otherwise ship a page without navbar or footer.
+// It does nothing when the bundle has no index.html (plain `go build`).
+func (h *Handler) Fill(slots map[string]string) error {
+	if !h.HasIndex() {
+		return nil
+	}
+	page, err := fs.ReadFile(h.files, indexName)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", indexName, err)
+	}
+	for marker, markup := range slots {
+		if n := bytes.Count(page, []byte(marker)); n != 1 {
+			return fmt.Errorf("%s: marker %q occurs %d times, want 1", indexName, marker, n)
+		}
+		page = bytes.Replace(page, []byte(marker), []byte(markup), 1)
+	}
+	sum := sha256.Sum256(page)
+	h.rewritten[indexName] = page
+	h.etags[indexName] = `"` + hex.EncodeToString(sum[:8]) + `"`
+	return nil
 }
 
 // HasIndex reports whether the bundle contains index.html (false for a plain `go build`).
@@ -100,7 +127,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	data, err := fs.ReadFile(h.files, name)
+	data, ok := h.rewritten[name]
+	var err error
+	if !ok {
+		data, err = fs.ReadFile(h.files, name)
+	}
 	if err != nil {
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return

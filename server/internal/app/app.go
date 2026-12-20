@@ -108,6 +108,13 @@ func NewHandler(cfg config.Config, d Deps) (http.Handler, error) {
 		return nil, fmt.Errorf("build pages: %w", err)
 	}
 	spaHandler.NotFound = pg.NotFoundHandler()
+	slots, err := pg.ChromeSlots()
+	if err != nil {
+		return nil, fmt.Errorf("render site chrome: %w", err)
+	}
+	if err := spaHandler.Fill(slots); err != nil {
+		return nil, fmt.Errorf("fill SPA shell: %w", err)
+	}
 	if cfg.ReloadToken == "" {
 		logger.Warn("/internal/reload disabled: set RELOAD_TOKEN to enable it")
 	}
