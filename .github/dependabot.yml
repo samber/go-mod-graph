@@ -4,6 +4,8 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
 
   - package-ecosystem: gomod
     directory: /server
@@ -14,8 +16,14 @@ updates:
     directory: /crawler
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
 
   - package-ecosystem: npm
     directory: /app
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
