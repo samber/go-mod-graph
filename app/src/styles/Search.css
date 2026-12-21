@@ -1,6 +1,11 @@
 /* Search Form component styles */
 
 .search {
+  /* Light mode: white fields with a strong border stand out on the tinted band.
+     Dark mode keeps the existing darker-than-band fields. light-dark() follows the color-scheme set in site-chrome.css. */
+  --search-field-bg: light-dark(var(--chrome), var(--color-bg));
+  --search-field-border: light-dark(var(--border-strong), var(--color-border));
+  --search-field-icon-bg: light-dark(var(--surface), var(--color-bg-secondary));
   background-color: var(--color-bg-tertiary);
   border-bottom: 1px solid var(--color-border-light);
   padding: var(--spacing-2xl) 0;
@@ -45,8 +50,8 @@
   flex: 1;
   display: flex;
   align-items: stretch;
-  background: var(--color-bg);
-  border: 1px solid var(--color-border);
+  background: var(--search-field-bg);
+  border: 1px solid var(--search-field-border);
   border-radius: var(--radius-md);
   overflow: visible;
   transition: all var(--transition-normal);
@@ -64,8 +69,8 @@
   justify-content: center;
   padding: 0 var(--spacing-md);
   color: var(--color-text-muted);
-  background: var(--color-bg-secondary);
-  border-right: 1px solid var(--color-border);
+  background: var(--search-field-icon-bg);
+  border-right: 1px solid var(--search-field-border);
   pointer-events: none;
 }
 
@@ -203,8 +208,8 @@
 .example-button {
   padding: var(--spacing-xs) var(--spacing-md);
   font-size: var(--font-size-sm);
-  border: 1px solid var(--color-border);
-  background: var(--color-bg);
+  border: 1px solid var(--search-field-border);
+  background: var(--search-field-bg);
   color: var(--color-text-secondary);
   cursor: pointer;
   transition: all var(--transition-fast);

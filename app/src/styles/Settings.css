@@ -1,7 +1,8 @@
 /* Settings Panel component styles */
 
 .settings {
-  background-color: var(--color-bg-tertiary);
+  /* Differs from the search band (--color-bg-tertiary): two separate sections */
+  background-color: var(--color-bg-secondary);
   border-bottom: 1px solid var(--color-border);
   padding: var(--spacing-md) var(--spacing-xl);
   animation: slideDown 0.3s ease-out;
@@ -67,7 +68,7 @@
   outline: none;
   font-family: var(--font-family-mono);
   font-size: var(--font-size-sm);
-  background-color: var(--color-bg-secondary);
+  background-color: var(--color-bg);
   color: var(--color-text-primary);
   transition: all var(--transition-fast);
 }
