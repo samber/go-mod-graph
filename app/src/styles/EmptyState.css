@@ -29,7 +29,6 @@
 .empty-state-logo {
   width: 64px;
   height: 64px;
-  opacity: 0.2;
   margin-bottom: var(--spacing-md);
 }
 
